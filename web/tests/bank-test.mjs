@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { analyzeGlobalOutputs } from "../app/lib/fingerprint.ts";
-import { decodeBank, packBank, parseBankManifest } from "../app/lib/bank-format.ts";
+import { BANK_ENCODINGS, decodeBank, packBank, parseBankManifest } from "../app/lib/bank-format.ts";
 
 const root = new URL("../../", import.meta.url);
 const paths = [
@@ -136,6 +136,59 @@ test("web vector bank rejects malformed manifests and truncated or non-finite ve
   const invalid = buffer.slice(0);
   new DataView(invalid).setFloat64(0, Infinity, true);
   assert.throws(() => decodeBank(manifest, invalid), /指纹库格式/);
+});
+
+test("experimental formats preserve exact counts and bounded vector reconstruction error", () => {
+  for (const codec of BANK_ENCODINGS.slice(1)) {
+    const { manifest: metadata, buffer: encoded } = packBank(bank, codec);
+    const layout = parseBankManifest({ ...metadata, vectors: manifest.vectors });
+    const decoded = decodeBank(layout, encoded);
+    assert(encoded.byteLength < buffer.byteLength);
+    if (codec === 'float32') {
+      const vector = decoded.robust.hellinger.feature_mean;
+      assert(vector instanceof Float32Array);
+      if (new Uint8Array(new Uint16Array([1]).buffer)[0] === 1)
+        assert.equal(vector.buffer, encoded);
+    }
+    assert.deepEqual(decoded.calibration, bank.calibration);
+    for (const [i, model] of decoded.models.entries()) {
+      assert.equal(model.id, bank.models[i].id);
+      assert.equal(model.unreleased, bank.models[i].unreleased);
+      assert.deepEqual(Array.from(model.counts), bank.models[i].counts);
+    }
+    for (const key of ['hellinger', 'ordered_blocks']) {
+      const actual = decoded.robust[key];
+      const source = bank.robust[key];
+      assert.deepEqual(Array.from(actual.feature_mean), source.feature_mean.map(Math.fround));
+      assert.deepEqual(Array.from(actual.feature_scale), source.feature_scale.map(Math.fround));
+      const check = (a, s, encoding) => {
+        const limit = { int16: 32767, int8: 127, int4: 7 }[encoding];
+        if (!limit) return assert.deepEqual(Array.from(a), s.map(Math.fround));
+        const step = Math.fround(Math.max(...s.map(Math.abs)) / limit);
+        assert.equal(a.length, s.length);
+        assert(a.every((value, i) => Math.abs(value - s[i]) <= step / 2 + 1e-7));
+      };
+      actual.nuisance_basis.forEach((v, i) => check(v, source.nuisance_basis[i], codec === 'int8-env' ? 'int16' : codec));
+      actual.centroids.forEach((v, i) => check(v, source.centroids[i], codec === 'int8-env' ? 'int16' : codec));
+      actual.environment_centroids?.forEach((set, i) => set.forEach((v, j) =>
+        check(v, source.environment_centroids[i][j], codec === 'int8-env' ? 'int8' : codec)));
+    }
+    if (codec !== 'float32') {
+      const invalid = encoded.slice(0);
+      // After Hellinger mean and scale comes the first quantized vector's scale.
+      new DataView(invalid).setFloat32(2 * 355 * 4, 0, true);
+      assert.throws(() => decodeBank(layout, invalid), /指纹库格式/);
+    }
+  }
+});
+
+test("quantized formats widen counts rather than clipping to uint8", () => {
+  const wide = structuredClone(bank);
+  wide.models[0].counts[0] = 256;
+  const { manifest: metadata, buffer: encoded } = packBank(wide, 'int4');
+  assert.equal(metadata.countBytes, 2);
+  const decoded = decodeBank(parseBankManifest({ ...metadata, vectors: manifest.vectors }), encoded);
+  assert.equal(decoded.models[0].counts[0], 256);
 });
 
 test("browser attribution recognizes the enrolled models", () => {

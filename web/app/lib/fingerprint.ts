@@ -11,11 +11,11 @@ export interface BankModel {
   family?: string
   family_name?: string
   response_count: number
-  counts: number[] | Uint16Array
+  counts: number[] | Uint8Array | Uint16Array
   unreleased?: boolean
 }
 
-type FeatureVector = number[] | Float64Array
+type FeatureVector = number[] | Float32Array | Float64Array
 
 export interface RobustArtifact {
   feature_mean: FeatureVector

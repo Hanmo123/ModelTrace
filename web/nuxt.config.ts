@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { packBank, parseBankManifest } from "./app/lib/bank-format.ts";
+import { BANK_ENCODINGS, packBank, parseBankManifest, type BankEncoding } from "./app/lib/bank-format.ts";
 
 export default defineNuxtConfig({
   ssr: false,
@@ -19,7 +19,11 @@ export default defineNuxtConfig({
         const source = await readFile(
           resolve(nuxt.options.rootDir, "../data/unified_bank.json"), "utf8",
         );
-        const { manifest, buffer } = packBank(JSON.parse(source));
+        const encoding = process.env.MODELTRACE_BANK_ENCODING ?? "float32";
+        if (!BANK_ENCODINGS.some((codec) => codec === encoding)) {
+          throw new Error(`Unsupported MODELTRACE_BANK_ENCODING: ${encoding}`);
+        }
+        const { manifest, buffer } = packBank(JSON.parse(source), encoding as BankEncoding);
         const vectors = Buffer.from(buffer);
         const name = `bank-${createHash("sha256").update(vectors).digest("hex")}.bin`;
         const metadata = JSON.stringify(parseBankManifest({ ...manifest, vectors: name }));
