@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const rowsByFamily = Object.fromEntries(await Promise.all(['gpt', 'claude', 'deepseek', 'kimi', 'gemini'].map(async (family) => {
+const rowsByFamily = Object.fromEntries(await Promise.all(['gpt', 'claude', 'deepseek', 'kimi', 'gemini', 'glm'].map(async (family) => {
   const referencePath = path.join(repository, 'data', `${family}_reference.jsonl`);
   const rows = (await readFile(referencePath, 'utf8'))
     .split(/\r?\n/u)
@@ -36,6 +36,10 @@ const boundedModels = [
   // xcm 原生响应有时省略 modelVersion，因此 argon/carbon 不强制 response_model。
   { id: 'gemini-4-argon', family: 'gemini', provider: 'api', apiModel: 'gemini-4-argon', cleanRawNumbers: true, redactedSource: true },
   { id: 'gemini-4-carbon', family: 'gemini', provider: 'api', apiModel: 'gemini-4-carbon', cleanRawNumbers: true, redactedSource: true },
+  { id: 'glm-5.3', family: 'glm', provider: 'api', apiModel: 'GLM-5.3::only=智谱,nofallback', responseModel: 'GLM-5.3::only=智谱,nofallback', cleanRawNumbers: true, redactedSource: true },
+  { id: 'glm-5.3-flash', family: 'glm', provider: 'api', apiModel: 'GLM-5.3-Flash::only=智谱,nofallback', responseModel: 'GLM-5.3-Flash::only=智谱,nofallback', cleanRawNumbers: true, redactedSource: true },
+  { id: 'kimi-k3.1-pro', family: 'kimi', provider: 'api', apiModel: 'Kimi-K3.1-Pro::only=Moonshot AI,nofallback', responseModel: 'Kimi-K3.1-Pro::only=Moonshot AI,nofallback', cleanRawNumbers: true, redactedSource: true },
+  { id: 'deepseek-v4-pro-0813', family: 'deepseek', provider: 'api', apiModel: 'DeepSeek-V4-Pro-0813::only=DeepSeek,nofallback', responseModel: 'DeepSeek-V4-Pro-0813::only=DeepSeek,nofallback', cleanRawNumbers: true, redactedSource: true },
 ];
 
 function parseNumbers(text) {

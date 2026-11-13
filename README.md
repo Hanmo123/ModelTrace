@@ -228,7 +228,7 @@ web/                Nuxt 4 纯前端新版界面（SPA + Tailwind + shadcn-vue�
 
 ## 指纹库说明
 
-项目中现有指纹库共包含五个模型家族、31 个模型：
+项目中现有指纹库共包含六个模型家族、35 个模型：
 
 ```
 gpt-5.4
@@ -257,11 +257,15 @@ claude-opus-5
 claude-opus-5-5
 deepseek-v4.1-flash
 deepseek-v4.1-flash-1017
+deepseek-v4-pro-0813
 kimi-k3
+kimi-k3.1-pro
 gemini-3.8-flash-high
 gemini-4-argon
 gemini-4-carbon
 gemini-4-hydrogen
+glm-5.3
+glm-5.3-flash
 ```
 
 早期 GPT 采集自官方订阅 Codex，早期 Claude 采集自 [OAIPro](https://api.oaipro.com/)；下列型号另经兼容 OpenAI 的 API 采集。
@@ -279,6 +283,8 @@ gemini-4-hydrogen
 DeepSeek 和 Kimi 通过兼容 OpenAI 的 API 采集，均使用服务商默认采样参数，各收集 12 种环境下的 36 条有效回答。调用模型 ID 分别为 `deepseek-v4.1-flash::only=DeepSeek,nofallback` 和 `kimi-k3::only=Moonshot AI,nofallback`。公开数据已移除私有接入地址和渠道标识。
 
 `deepseek-v4.1-flash-1017` 采集自 DeepSeek 官方兼容 OpenAI 的 API，服务商公布的模型名为 `deepseek-flash`（模型卡片写作 DeepSeek-V4.1-Flash），代号 `deepseek-v4.1-flash-1017`。同样使用默认采样参数，覆盖 12 种环境下的 36 条有效回答，公开数据已移除接入地址。
+
+`glm-5.3`、`glm-5.3-flash`、`kimi-k3.1-pro` 和 `deepseek-v4-pro-0813` 均通过兼容 OpenAI 的 API 采集，调用 ID 分别为 `GLM-5.3::only=智谱,nofallback`、`GLM-5.3-Flash::only=智谱,nofallback`、`Kimi-K3.1-Pro::only=Moonshot AI,nofallback` 和 `DeepSeek-V4-Pro-0813::only=DeepSeek,nofallback`。均使用默认采样参数，各覆盖 12 种环境下的 36 条有效回答，公开数据已移除私有接入地址和渠道标识。
 
 ## 声明
 

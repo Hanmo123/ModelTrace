@@ -47,6 +47,11 @@ def builtin_configs() -> dict[str, dict]:
             "bank_file": PROJECT / "data" / "gemini_bank.json",
             "data_file": PROJECT / "data" / "gemini_reference.jsonl",
         },
+        "glm": {
+            "label": "GLM",
+            "bank_file": PROJECT / "data" / "glm_bank.json",
+            "data_file": PROJECT / "data" / "glm_reference.jsonl",
+        },
     }
 
 
