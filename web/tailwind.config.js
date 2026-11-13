@@ -13,7 +13,8 @@ module.exports = {
     extend: {
       fontFamily: {
         sans: [
-          '"Inter Variable"',
+          '"Google Sans Variable"',
+          '"Noto Sans SC Variable"',
           'ui-sans-serif',
           'system-ui',
           '"PingFang SC"',

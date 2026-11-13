@@ -18,6 +18,7 @@ const provenance = JSON.parse(await readFile(new URL("codex-plugin/modeltrace-gu
 const enrolledModels = await Promise.all([
   { id: "gpt-6.1-sol", family: "gpt" },
   { id: "gpt-6.1-terra", family: "gpt" },
+  { id: "gpt-6.2-sol", family: "gpt", unreleased: true },
   { id: "claude-sonnet-5-5", family: "claude" },
   { id: "claude-haiku-5-5", family: "claude" },
   { id: "claude-fable-5", family: "claude" },
@@ -51,13 +52,14 @@ test("Python, legacy page, Nuxt/TUI and Guard ship byte-identical banks", () => 
 });
 
 test("enrolled model samples and model order are included", () => {
-  for (const { id, family, references } of enrolledModels) {
+  for (const { id, family, references, unreleased } of enrolledModels) {
     const model = bank.models.find(model => model.id === id);
     assert(model, `Missing ${id} fingerprints`);
     const samples = references.filter(row => row.model_id === id);
     assert.equal(samples.length, 36);
     assert.equal(model.response_count, samples.length);
     assert.equal(model.family, family);
+    if (unreleased) assert.equal(model.unreleased, true);
     assert(samples.every(row => row.strict_valid && row.text));
     assert.equal(Object.keys(model.conditions).length, 12);
     assert(Object.values(model.conditions).every(count => count === 3));

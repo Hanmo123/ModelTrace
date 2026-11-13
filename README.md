@@ -228,7 +228,7 @@ web/                Nuxt 4 纯前端新版界面（SPA + Tailwind + shadcn-vue�
 
 ## 指纹库说明
 
-项目中现有指纹库共包含五个模型家族、30 个模型：
+项目中现有指纹库共包含五个模型家族、31 个模型：
 
 ```
 gpt-5.4
@@ -240,6 +240,7 @@ gpt-6-astra
 gpt-6-sol
 gpt-6-luna
 gpt-6.1-sol
+gpt-6.2-sol
 gpt-6.1-terra
 claude-fable-5
 claude-fable-5-1
@@ -270,6 +271,8 @@ gemini-4-hydrogen
 `gemini-4-argon` 和 `gemini-4-carbon` 通过 Gemini 原生 `generateContent` 兼容接口采集；仅读取协议明确标记为非 `thought` 的最终正文 part，正文保持原样。两者均使用默认采样参数，各收集 12 种环境下的 36 条有效回答，公开数据已移除私有接入地址和渠道标识。
 
 `claude-fable-5` 和 `claude-fable-5-1` 各通过两个兼容 OpenAI 的 API 渠道分阶段采集（19 + 17 条），`claude-fable-5-2` 通过单一兼容渠道采集；均使用服务商默认采样参数，各覆盖 12 种环境下的 36 条有效回答，公开数据已移除私有接入地址和渠道标识。
+
+`gpt-6.2-sol` 是尚未正式发布的灰度型号；采集时请求 ID 为 `gpt-6.1-sol`，响应回显也为该 ID，候选标签按已确认的灰度关系记为 `gpt-6.2-sol`，并在客户端标记为未发布。灰度期间指纹可能变化。
 
 `gpt-6.1-sol` 和 `gpt-6.1-terra` 通过兼容 OpenAI 的 API 采集，使用服务商默认采样参数，各收集 12 种环境下的 36 条有效回答，公开数据已移除私有接入地址和渠道标识。
 
