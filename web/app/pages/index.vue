@@ -3,7 +3,8 @@ import { Github, Moon, PenLine, Sun, Zap } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const mode = ref("auto");
+const MODE_STORAGE_KEY = "modeltrace.mode.v1";
+const mode = ref<"auto" | "manual">("manual");
 const manualTab = ref<InstanceType<typeof TabsTrigger> | null>(null);
 const autoTab = ref<InstanceType<typeof TabsTrigger> | null>(null);
 const autoBusy = ref(false);
@@ -18,6 +19,24 @@ const { unlocked, disable: disableDegradation } = useDegradationUnlock(
 function closeDegradation() {
   if (disableDegradation()) void openAuto();
 }
+
+// 首次访问默认手动模式；之后恢复当前浏览器记住的模式。
+onMounted(() => {
+  try {
+    const saved = localStorage.getItem(MODE_STORAGE_KEY);
+    if (saved === "auto" || saved === "manual") mode.value = saved;
+  } catch {
+    // 浏览器禁用存储时仍保留当前会话内的模式切换。
+  }
+});
+
+watch(mode, (value) => {
+  try {
+    localStorage.setItem(MODE_STORAGE_KEY, value);
+  } catch {
+    // 存储不可写不影响测试。
+  }
+});
 
 async function openAuto() {
   mode.value = "auto";
