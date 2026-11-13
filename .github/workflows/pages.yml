@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'data/unified_bank.json'
       - 'worker/**'
       - '.github/workflows/pages.yml'
       - '.github/workflows/build-web.yml'

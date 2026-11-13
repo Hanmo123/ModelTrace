@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { packBank, parseBankManifest } from "./app/lib/bank-format.ts";
+
 export default defineNuxtConfig({
   ssr: false,
   devtools: { enabled: false },
@@ -5,7 +10,34 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: { proxyUrl: process.env.NUXT_PUBLIC_PROXY_URL || "" },
   },
-  modules: ["@nuxtjs/tailwindcss", "shadcn-nuxt", "nuxt-gtag"],
+  modules: [
+    "@nuxtjs/tailwindcss",
+    "shadcn-nuxt",
+    "nuxt-gtag",
+    (_options, nuxt) => {
+      nuxt.hook("nitro:config", async (config) => {
+        const source = await readFile(
+          resolve(nuxt.options.rootDir, "../data/unified_bank.json"), "utf8",
+        );
+        const { manifest, buffer } = packBank(JSON.parse(source));
+        const vectors = Buffer.from(buffer);
+        const name = `bank-${createHash("sha256").update(vectors).digest("hex")}.bin`;
+        const metadata = JSON.stringify(parseBankManifest({ ...manifest, vectors: name }));
+        // Nuxt can clear buildDir after initializing Nitro; keep these inputs outside it.
+        const dir = resolve(
+          nuxt.options.rootDir, "node_modules/.cache/modeltrace-bank",
+          createHash("sha256").update(metadata).digest("hex"),
+        );
+        await mkdir(dir, { recursive: true });
+        await Promise.all([
+          writeFile(resolve(dir, name), vectors),
+          writeFile(resolve(dir, "bank-manifest.json"), metadata),
+        ]);
+        config.publicAssets ??= [];
+        config.publicAssets.push({ dir, baseURL: "/data", maxAge: 0 });
+      });
+    },
+  ],
   gtag: {
     enabled:
       process.env.NODE_ENV === "production" &&

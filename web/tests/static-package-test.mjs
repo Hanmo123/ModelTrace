@@ -24,11 +24,15 @@ const metadata = JSON.parse(
 assert.equal(metadata.baseURL, "/");
 assert(metadata.proxyURL, "This consent smoke test expects a configured proxy");
 const errors = [];
+const vectorsPath = `/data/${JSON.parse(await readFile(join(root, 'data/bank-manifest.json'), 'utf8')).vectors}`;
+let vectorCalls = 0;
+let truncateVectors = false;
 const mime = {
   ".js": "text/javascript",
   ".css": "text/css",
   ".json": "application/json",
   ".woff2": "font/woff2",
+  ".bin": "application/octet-stream",
 };
 const server = http.createServer(async (req, res) => {
   const pathname = decodeURIComponent(
@@ -40,7 +44,11 @@ const server = http.createServer(async (req, res) => {
   if (!file.startsWith(root + "/")) return res.writeHead(403).end();
   try {
     let content = await readFile(file);
-    if (pathname.endsWith("/data/unified_bank.json")) {
+    if (pathname === vectorsPath) {
+      vectorCalls++;
+      if (truncateVectors) content = content.subarray(0, 8);
+    }
+    if (pathname.endsWith("/data/bank-manifest.json")) {
       // Deterministic high-confidence fixture: exercise the real attribution + UI early stop.
       const bank = JSON.parse(content);
       for (const calibration of Object.values(bank.calibration))
@@ -64,6 +72,8 @@ try {
     args: ["--no-sandbox"],
   });
   const page = await browser.newPage();
+  await page.setCacheEnabled(false);
+  const origin = `http://127.0.0.1:${server.address().port}`;
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.setRequestInterception(true);
   page.on("request", (request) => {
@@ -106,9 +116,10 @@ try {
       errors.push("Unexpected direct API request");
       return request.abort();
     }
-    return request.continue();
+    if (request.url().startsWith(origin + '/')) return request.continue();
+    return request.abort();
   });
-  await page.goto(`http://127.0.0.1:${server.address().port}/`, {
+  await page.goto(origin, {
     waitUntil: "networkidle0",
   });
   await page.waitForFunction(() =>
@@ -126,6 +137,13 @@ try {
     await handle.asElement().click();
     await new Promise((resolve) => setTimeout(resolve, 300));
   };
+  assert.equal(vectorCalls, 0, 'Initial load should only fetch the fingerprint manifest');
+  const listButton = await page.waitForSelector('button[title="查看当前指纹库收录的模型"]', { visible: true });
+  await listButton.click();
+  await page.waitForSelector('[role="dialog"] li', { visible: true });
+  assert.equal(vectorCalls, 0, 'The model list should not need vectors');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[role="dialog"]', { hidden: true });
   await click("自动测试");
   await click("添加服务商");
   for (const [id, value] of Object.entries({
@@ -147,13 +165,21 @@ try {
   await click("开始测试");
   await page.waitForSelector("[role=alertdialog]");
   assert.equal(proxyCalls, 0);
+  assert.equal(vectorCalls, 0);
+  truncateVectors = true;
   await click("同意并通过代理测试");
+  await page.waitForFunction(() => document.querySelector('[role="alert"]')?.textContent.includes('指纹库格式不正确'));
+  assert.equal(vectorCalls, 1);
+  assert.equal(proxyCalls, 0, 'Do not call a model if the fingerprint vectors cannot be loaded');
+  truncateVectors = false;
+  await click('开始测试');
   await page.waitForFunction(() =>
     document
       .querySelector('[aria-label="服务商测试详情"]')
       ?.textContent.includes("成功检验"),
   );
   assert.equal(proxyCalls, 1, "High confidence must stop after first answer");
+  assert.equal(vectorCalls, 2, 'Automatic retry fetches the vectors again');
   assert.equal(
     (await page.$$('[aria-label="挑战与模型回答"] details')).length,
     3,
@@ -172,9 +198,25 @@ try {
     ),
     "100",
   );
+  // Fresh document with a broken vector response: retry without repasting or calling a model.
+  await page.reload({ waitUntil: 'networkidle0' });
+  await click('手动测试');
+  const numbers = Array.from({ length: 310 }, (_, i) => ((i * 73) % 355) + 1).join(' ');
+  truncateVectors = true;
+  await page.$eval('textarea', (el, text) => {
+    el.value = text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }, numbers);
+  await page.waitForFunction(() => document.body.innerText.includes('重试归因'));
+  assert.equal(vectorCalls, 3);
+  truncateVectors = false;
+  await click('重试归因');
+  await page.waitForFunction(() => document.body.innerText.includes('最可能模型'));
+  assert.equal(vectorCalls, 4);
+  assert.equal(proxyCalls, 1, 'Manual attribution must not call a model');
   assert.deepEqual(errors, []);
   console.log(
-    "PASS extracted static package, root assets/bank, proxy opt-in and one-answer 99% early stop",
+    'PASS static package, lazy vectors and retry, offline manual attribution, proxy opt-in and one-answer 99% early stop',
   );
 } finally {
   await browser?.close();

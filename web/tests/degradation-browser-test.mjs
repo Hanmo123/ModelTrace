@@ -118,7 +118,7 @@ try {
   page.on("request", async (request) => {
     try {
       const url = new URL(request.url());
-      if (blockBank && url.pathname.endsWith("/data/unified_bank.json"))
+      if (blockBank && /\/data\/bank-(?:manifest\.json|[a-f0-9]{64}\.bin)$/.test(url.pathname))
         return await request.respond({
           status: 503,
           contentType: "application/json",
@@ -322,8 +322,9 @@ try {
     );
   }
 
+  await click("自动测试", "[role=tab]");
   await ordinaryTabs();
-  // First establish a real fingerprint result, then prove it is replaced, not overlaid.
+  // First establish a normal fingerprint result, then prove it is replaced, not overlaid.
   await click("开始测试");
   if (proxy) await click("仅本次直连");
   await idle();

@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { build } from "esbuild";
+import { analyzeGlobalOutputs } from "../app/lib/fingerprint.ts";
+import { decodeBank, packBank, parseBankManifest } from "../app/lib/bank-format.ts";
 
 const root = new URL("../../", import.meta.url);
 const paths = [
   "data/unified_bank.json",
   "static/data/unified_bank.json",
-  "web/public/data/unified_bank.json",
   "codex-plugin/modeltrace-guard/assets/unified_bank.json",
 ];
 const copies = await Promise.all(paths.map(path => readFile(new URL(path, root))));
@@ -41,12 +41,15 @@ const enrolledModels = await Promise.all([
     .trim().split("\n").map(line => JSON.parse(line)),
 })));
 
+const { manifest: metadata, buffer } = packBank(bank);
+const manifest = { ...metadata, vectors: `bank-${createHash('sha256').update(Buffer.from(buffer)).digest('hex')}.bin` };
+
 function assertVector(vector, length) {
   assert.equal(vector.length, length);
   assert(vector.every(Number.isFinite), "Fingerprint vectors must contain only finite values");
 }
 
-test("Python, legacy page, Nuxt/TUI and Guard ship byte-identical banks", () => {
+test("Legacy page and Guard ship byte-identical copies of the source used by Python, Nuxt and TUI", () => {
   for (let i = 1; i < copies.length; i++) {
     assert(copies[0].equals(copies[i]), `${paths[i]} is out of sync`);
   }
@@ -95,9 +98,47 @@ test("all refitted centroids, environments and calibration match the model count
   }
 });
 
-test("browser attribution recognizes the enrolled models", async () => {
-  const output = await build({entryPoints: ["app/lib/fingerprint.ts"], bundle: true, write: false, platform: "node", format: "esm"});
-  const { analyzeGlobalOutputs } = await import(`data:text/javascript;base64,${Buffer.from(output.outputFiles[0].contents).toString("base64")}`);
+test("web vector bank preserves metadata, every vector and count without quantization", () => {
+  const decoded = decodeBank(parseBankManifest(JSON.parse(JSON.stringify(manifest))), buffer);
+  assert.equal(decoded.built_at, bank.built_at);
+  assert.deepEqual(decoded.calibration, bank.calibration);
+  for (const [i, model] of decoded.models.entries()) {
+    assert.equal(model.id, bank.models[i].id);
+    assert.equal(model.unreleased, bank.models[i].unreleased);
+    assert(model.counts instanceof Uint16Array);
+    assert.deepEqual(Array.from(model.counts), bank.models[i].counts);
+  }
+  for (const name of ['hellinger', 'ordered_blocks']) {
+    const artifact = decoded.robust[name];
+    assert(artifact.feature_mean instanceof Float64Array);
+    assert.deepEqual(Array.from(artifact.feature_mean), bank.robust[name].feature_mean);
+    assert.deepEqual(Array.from(artifact.feature_scale), bank.robust[name].feature_scale);
+    assert.deepEqual(artifact.nuisance_basis.map(v => Array.from(v)), bank.robust[name].nuisance_basis);
+    assert.deepEqual(artifact.centroids.map(v => Array.from(v)), bank.robust[name].centroids);
+    assert.deepEqual(artifact.environment_centroids?.map(v => v.map(c => Array.from(c))), bank.robust[name].environment_centroids);
+    assert.equal(artifact.weight, bank.robust[name].weight);
+  }
+  for (const { id, references } of enrolledModels) {
+    const outputs = references.filter(row => row.model_id === id).slice(0, 3)
+      .map(row => ({ text: row.text, expected_count: row.requested_count }));
+    for (let n = 1; n <= 3; n++) {
+      assert.deepEqual(analyzeGlobalOutputs(outputs.slice(0, n), decoded), analyzeGlobalOutputs(outputs.slice(0, n), bank), `${id} / ${n} answers`);
+    }
+  }
+});
+
+test("web vector bank rejects malformed manifests and truncated or non-finite vectors", () => {
+  for (const overrides of [
+    { schema: 'unsupported' }, { vectors: '../vectors.bin' }, { byteLength: 1 },
+    { models: [] }, { hellinger: null }, { calibration: {} },
+  ]) assert.throws(() => parseBankManifest({ ...manifest, ...overrides }), /指纹库格式/);
+  assert.throws(() => decodeBank(manifest, buffer.slice(0, -1)), /指纹库格式/);
+  const invalid = buffer.slice(0);
+  new DataView(invalid).setFloat64(0, Infinity, true);
+  assert.throws(() => decodeBank(manifest, invalid), /指纹库格式/);
+});
+
+test("browser attribution recognizes the enrolled models", () => {
   for (const { id, family, references } of enrolledModels) {
     const samples = references.filter(row => row.model_id === id).slice(0, 3);
     const result = analyzeGlobalOutputs(samples.map(row => ({text: row.text, expected_count: row.requested_count})), bank);

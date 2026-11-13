@@ -19,7 +19,7 @@ export function useTerminalTest() {
     "modeltrace:terminal-sessions",
     () => ({}),
   );
-  const { bank } = useBank();
+  const { load: loadBank } = useBank();
 
   function start(id: string) {
     const challenges = generateChallenges(3);
@@ -41,7 +41,7 @@ export function useTerminalTest() {
     sessions.value = next;
   }
 
-  function parse(id: string, apiKey = "") {
+  async function parse(id: string, apiKey = "") {
     const session = sessions.value[id];
     if (!session) return;
     session.raw.forEach((raw, index) => {
@@ -56,14 +56,26 @@ export function useTerminalTest() {
         ).slice(0, 250);
       }
     });
-    if (!bank.value) return;
+    if (!session.outputs.some((text, index) =>
+      parseNumbers(text).length >= Math.max(80, Math.ceil((session.challenges[index]?.expected_count ?? 0) * 0.55)),
+    )) {
+      session.result = null;
+      return;
+    }
+    const raw = session.raw.slice();
+    const bank = await loadBank();
+    if (sessions.value[id] !== session || session.raw.some((text, index) => text !== raw[index])) return;
+    if (!bank) {
+      session.result = null;
+      return;
+    }
     try {
       session.result = analyzeGlobalOutputs(
         session.challenges.map((challenge, index) => ({
           text: session.outputs[index] || "",
           expected_count: challenge.expected_count,
         })),
-        bank.value,
+        bank,
       );
     } catch {
       // Invalid/empty responses are displayed per challenge; remove any stale verdict.

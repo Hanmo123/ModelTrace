@@ -15,26 +15,19 @@ import { cn } from "@/lib/utils";
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
 
-const { bank, modelCount, fingerprintCount, load: loadBank } = useBank();
-
-watch(
-  () => props.open,
-  (open) => {
-    if (open) void loadBank();
-  },
-);
+const { manifest, modelCount, fingerprintCount } = useBank();
 
 interface FamilyGroup {
   family: string;
   family_name: string;
-  models: BankModel[];
+  models: Omit<BankModel, 'counts'>[];
 }
 
 // 按家族分组，保持指纹库中的原始排序
 const groups = computed<FamilyGroup[]>(() => {
   const order: FamilyGroup[] = [];
   const byFamily = new Map<string, FamilyGroup>();
-  for (const model of bank.value?.models ?? []) {
+  for (const model of manifest.value?.models ?? []) {
     const family = model.family || "models";
     let group = byFamily.get(family);
     if (!group) {
@@ -52,7 +45,7 @@ const groups = computed<FamilyGroup[]>(() => {
 });
 
 const builtAt = computed(() => {
-  const value = bank.value?.built_at;
+  const value = manifest.value?.built_at;
   if (!value) return "";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
@@ -68,7 +61,7 @@ const builtAt = computed(() => {
           当前指纹库
         </DialogTitle>
         <DialogDescription>
-          <template v-if="bank">
+          <template v-if="manifest">
             共 {{ modelCount }} 个模型 · {{ fingerprintCount }} 条指纹<template
               v-if="builtAt"
             >

@@ -171,8 +171,9 @@ try {
     await page.$eval('[role=tab][aria-selected="true"]', (tab) =>
       tab.textContent.trim(),
     ),
-    "自动测试",
+    "手动测试",
   );
+  await clickText("自动测试", "[role=tab]");
   await page.setViewport({ width: 390, height: 844 });
   assert(
     await page.evaluate(

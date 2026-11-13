@@ -132,7 +132,7 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
 
 - `data/unified_bank.json`：统一源文件。
 - `static/data/unified_bank.json`：旧网页。
-- `web/public/data/unified_bank.json`：Nuxt 静态资源，也是 TUI 下次构建的数据源。
+- Nuxt 从统一源文件在构建时生成 `data/bank-manifest.json` 和 `data/bank-<hash>.bin`；TUI 构建直接打包统一源 JSON。
 - `codex-plugin/modeltrace-guard/assets/unified_bank.json`：通过 `node codex-plugin/build-plugin.mjs` 同步，并更新 `assets/provenance.json` 的哈希、模型数和时间。
 
 TUI 已有 `dist/` 或已发布站点不会随源数据自动更新；用户要求运行产物更新时，执行相应构建。没有部署或安装授权时，完成仓库文件和验证即可，不自动发布、不使用 `--deploy-personal`。

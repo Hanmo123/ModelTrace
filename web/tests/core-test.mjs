@@ -21,7 +21,7 @@ const core = await moduleFrom("app/lib/fingerprint.ts");
 const original = await moduleFrom("../static/fingerprint-core.js");
 const { generateChallenges } = await moduleFrom("app/lib/challenge.ts");
 const bank = JSON.parse(
-  await readFile(new URL("../public/data/unified_bank.json", import.meta.url), "utf8"),
+  await readFile(new URL("../../data/unified_bank.json", import.meta.url), "utf8"),
 );
 const outputs = Array.from({ length: 3 }, (_, index) => ({
   text: Array.from(

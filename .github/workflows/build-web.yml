@@ -57,7 +57,8 @@ jobs:
         run: |
           npm run generate
           test -s .output/public/index.html
-          test -s .output/public/data/unified_bank.json
+          test -s .output/public/data/bank-manifest.json
+          node -e 'const fs = require("node:fs"); const dir = ".output/public/data/"; const bank = JSON.parse(fs.readFileSync(dir + "bank-manifest.json", "utf8")); if (fs.statSync(dir + bank.vectors).size !== bank.byteLength) process.exit(1);'
           touch .output/public/.nojekyll
       - name: Upload static site
         uses: actions/upload-artifact@v4

@@ -6,13 +6,13 @@ on:
     paths:
       - 'tui/**'
       - 'web/app/lib/**'
-      - 'web/public/data/**'
+      - 'data/unified_bank.json'
       - '.github/workflows/tui-tests.yml'
   pull_request:
     paths:
       - 'tui/**'
       - 'web/app/lib/**'
-      - 'web/public/data/**'
+      - 'data/unified_bank.json'
       - '.github/workflows/tui-tests.yml'
   workflow_dispatch:
 

@@ -13,7 +13,7 @@ npm run build
 npm start
 ```
 
-也可 `npm run dev`（构建后启动，不是 HMR）。构建需要仓库中的共享源码和指纹库；运行只需要 `tui/dist/`、`tui/node_modules/` 和 Node。构建会将 `web/public/data/unified_bank.json` 打包到 `dist/data/`。指纹库缺失或明显损坏时自动测试暂停，配置管理与固定单题检测仍可使用；`--check` 会返回错误，重新构建可恢复。
+也可 `npm run dev`（构建后启动，不是 HMR）。构建需要仓库中的共享源码和指纹库；运行只需要 `tui/dist/`、`tui/node_modules/` 和 Node。构建会将 `data/unified_bank.json` 打包到 `dist/data/`。指纹库缺失或明显损坏时自动测试暂停，配置管理与固定单题检测仍可使用；`--check` 会返回错误，重新构建可恢复。
 
 ```bash
 node dist/main.mjs --help

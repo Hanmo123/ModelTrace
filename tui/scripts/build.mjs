@@ -16,4 +16,4 @@ await build({
   sourcemap: true,
 });
 await mkdir("dist/data", { recursive: true });
-await cp("../web/public/data/unified_bank.json", "dist/data/unified_bank.json");
+await cp("../data/unified_bank.json", "dist/data/unified_bank.json");

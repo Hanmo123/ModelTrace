@@ -16,7 +16,7 @@ import {
 } from "@/lib/fingerprint";
 import { cn } from "@/lib/utils";
 
-const { bank, modelCount, fingerprintCount, load: loadBank } = useBank();
+const { manifest, manifestError, modelCount, fingerprintCount, loadManifest, load: loadBank } = useBank();
 
 const bankDialogOpen = ref(false);
 const challenges = ref<Challenge[]>([]);
@@ -51,16 +51,21 @@ const hasAnyComplete = computed(
 );
 
 let autoTimer: ReturnType<typeof setTimeout> | undefined;
+let revision = 0;
+const retryAnalysis = () => void compute(revision);
 watch(signature, () => {
+  const current = ++revision;
   if (autoTimer) clearTimeout(autoTimer);
-  if (!hasAnyComplete.value) {
-    result.value = null;
-    return;
-  }
-  // 输入停顿 700ms 后自动计算，无需点击按钮
-  autoTimer = setTimeout(() => {
-    void compute();
-  }, 700);
+  analyzing.value = false;
+  errorMessage.value = "";
+  result.value = null;
+  if (!hasAnyComplete.value) return;
+  // 输入停顿后才加载向量、重算；不让较早的异步计算覆盖新输入。
+  autoTimer = setTimeout(() => void compute(current), 700);
+}, { flush: "sync" });
+onUnmounted(() => {
+  revision++;
+  if (autoTimer) clearTimeout(autoTimer);
 });
 
 function regenerate() {
@@ -79,37 +84,34 @@ async function copyPrompt(prompt: string) {
   }
 }
 
-async function compute() {
-  if (!bank.value || !hasAnyComplete.value) return;
+async function compute(current: number) {
+  if (current !== revision || !hasAnyComplete.value) return;
   analyzing.value = true;
   errorMessage.value = "";
-  // 让出一帧渲染加载态，再做同步重计算
-  await new Promise((resolve) => requestAnimationFrame(resolve));
   try {
+    const bank = await loadBank();
+    if (current !== revision) return;
+    if (!bank) throw new Error("指纹库加载失败，请重试。");
     result.value = analyzeGlobalOutputs(
       challenges.value.map((challenge, index) => ({
         text: outputs.value[index] || "",
         expected_count: challenge.expected_count,
       })),
-      bank.value,
+      bank,
     );
   } catch (error) {
-    errorMessage.value =
-      error instanceof Error ? error.message : "无法完成归因。";
+    if (current !== revision) return;
+    result.value = null;
+    errorMessage.value = error instanceof Error ? error.message : "无法完成归因。";
   } finally {
-    analyzing.value = false;
+    if (current === revision) analyzing.value = false;
   }
 }
 
-onMounted(loadBank);
-// 指纹库可能由其他组件先发起加载；就绪后再生成挑战，避免竞态
-watch(
-  bank,
-  (ready) => {
-    if (ready && !challenges.value.length) regenerate();
-  },
-  { immediate: true },
-);
+onMounted(() => {
+  regenerate();
+  void loadManifest();
+});
 </script>
 
 <template>
@@ -122,7 +124,7 @@ watch(
         <div class="flex items-baseline gap-2">
           <h1 class="text-sm font-semibold tracking-tight">数值挑战</h1>
           <button
-            v-if="bank"
+            v-if="manifest"
             type="button"
             class="tnum cursor-pointer rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             title="查看当前指纹库收录的模型"
@@ -130,11 +132,12 @@ watch(
           >
             指纹库 {{ modelCount }} 模型 · {{ fingerprintCount }} 条
           </button>
-          <span v-else class="text-xs text-muted-foreground"
-            >指纹库加载中…</span
-          >
+          <Button v-else-if="manifestError" variant="ghost" size="sm" @click="loadManifest">
+            重试加载指纹清单
+          </Button>
+          <span v-else class="text-xs text-muted-foreground">指纹清单加载中…</span>
         </div>
-        <Button variant="ghost" size="sm" :disabled="!bank" @click="regenerate">
+        <Button variant="ghost" size="sm" @click="regenerate">
           <RefreshCw data-icon="inline-start" />
           换一组
         </Button>
@@ -203,14 +206,15 @@ watch(
             </div>
           </div>
 
-          <p v-if="errorMessage" class="shrink-0 px-1 text-xs text-destructive">
-            {{ errorMessage }}
-          </p>
+          <div v-if="errorMessage" class="flex shrink-0 items-center gap-2 px-1">
+            <p role="alert" class="text-xs text-destructive">{{ errorMessage }}</p>
+            <Button variant="ghost" size="sm" @click="retryAnalysis">重试归因</Button>
+          </div>
         </section>
 
         <!-- 右侧：结果区 -->
         <aside class="min-h-0 overflow-y-auto">
-          <ResultPanel v-if="result" :result="result" />
+          <ResultPanel v-if="result && !analyzing" :result="result" />
 
           <div
             v-else
@@ -225,8 +229,9 @@ watch(
                 <ScanSearch class="size-5" />
               </span>
               <div class="flex flex-col gap-1">
-                <p class="text-sm font-medium">等待回答</p>
+                <p class="text-sm font-medium">{{ analyzing ? "正在准备归因…" : "等待回答" }}</p>
                 <p
+                  v-if="!analyzing"
                   class="max-w-[260px] text-xs leading-relaxed text-muted-foreground"
                 >
                   把模型的完整输出粘贴到左侧任意输入框，满足长度后自动开始归因分析

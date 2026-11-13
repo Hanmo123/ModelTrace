@@ -1,29 +1,54 @@
+import { decodeBank, parseBankManifest, type BankManifest } from '@/lib/bank-format'
 import type { UnifiedBank } from '@/lib/fingerprint'
 
-// 指纹库全局单例：仅在浏览器端加载一次（ssr: false）
+// ModelTrace is a client-only SPA. Share in-flight loads across both panels.
+let manifestRequest: Promise<BankManifest | null> | undefined
+let bankRequest: Promise<UnifiedBank | null> | undefined
+
 export function useBank() {
+  const base = useRuntimeConfig().app.baseURL.replace(/\/?$/, '/') + 'data/'
+  const manifest = useState<BankManifest | null>('modeltrace:bank:manifest', () => null)
+  const manifestError = useState<string | null>('modeltrace:bank:manifest-error', () => null)
   const bank = useState<UnifiedBank | null>('modeltrace:bank', () => null)
   const error = useState<string | null>('modeltrace:bank:error', () => null)
-  const loading = useState<boolean>('modeltrace:bank:loading', () => false)
 
-  const modelCount = computed(() => bank.value?.models.length ?? 0)
+  const modelCount = computed(() => manifest.value?.models.length ?? 0)
   const fingerprintCount = computed(
-    () => bank.value?.models.reduce((sum, model) => sum + model.response_count, 0) ?? 0,
+    () => manifest.value?.models.reduce((sum, model) => sum + model.response_count, 0) ?? 0,
   )
 
-  async function load() {
-    if (bank.value || loading.value) return
-    loading.value = true
+  function loadManifest() {
+    if (manifest.value) return Promise.resolve(manifest.value)
+    if (manifestRequest) return manifestRequest
+    manifestError.value = null
+    return manifestRequest = $fetch<unknown>(`${base}bank-manifest.json`, { cache: 'no-cache' })
+      .then((data) => (manifest.value = parseBankManifest(data)))
+      .catch(() => {
+        manifestError.value = '指纹库清单加载失败，请重试。'
+        return null
+      })
+      .finally(() => { manifestRequest = undefined })
+  }
+
+  async function loadVectors() {
     error.value = null
     try {
-      const base = useRuntimeConfig().app.baseURL.replace(/\/?$/, '/')
-      bank.value = await $fetch<UnifiedBank>(`${base}data/unified_bank.json`, { cache: 'no-cache' })
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : '指纹库加载失败'
-    } finally {
-      loading.value = false
+      const metadata = await loadManifest()
+      if (!metadata) throw new Error('指纹库清单加载失败，请重试。')
+      const response = await fetch(base + metadata.vectors, { cache: 'no-cache' })
+      if (!response.ok) throw new Error('指纹向量下载失败，请重试。')
+      bank.value = markRaw(decodeBank(metadata, await response.arrayBuffer()))
+      return bank.value
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : '指纹库加载失败，请重试。'
+      return null
     }
   }
 
-  return { bank, error, loading, modelCount, fingerprintCount, load }
+  function load() {
+    if (bank.value) return Promise.resolve(bank.value)
+    return bankRequest ??= loadVectors().finally(() => { bankRequest = undefined })
+  }
+
+  return { bank, manifest, error, manifestError, modelCount, fingerprintCount, load, loadManifest }
 }

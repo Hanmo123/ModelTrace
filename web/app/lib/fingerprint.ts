@@ -11,23 +11,25 @@ export interface BankModel {
   family?: string
   family_name?: string
   response_count: number
-  counts: number[]
+  counts: number[] | Uint16Array
   unreleased?: boolean
 }
 
+type FeatureVector = number[] | Float64Array
+
 export interface RobustArtifact {
-  feature_mean: number[]
-  feature_scale: number[]
-  nuisance_basis: number[][]
-  centroids: number[][]
-  environment_centroids?: number[][][]
+  feature_mean: FeatureVector
+  feature_scale: FeatureVector
+  nuisance_basis: FeatureVector[]
+  centroids: FeatureVector[]
+  environment_centroids?: FeatureVector[][]
   weight?: number
 }
 
 export interface UnifiedBank {
   schema: string
   built_at: string
-  method: string
+  method: string | { name: string }
   providers?: Record<string, unknown>
   models: BankModel[]
   robust: {
@@ -113,7 +115,7 @@ function standardize(values: number[]): number[] {
   return values.map((value) => (value - center) / scale)
 }
 
-function dot(left: number[], right: number[]): number {
+function dot(left: number[], right: FeatureVector): number {
   let value = 0
   // Feature vectors from the unified bank have matching dimensions.
   for (let index = 0; index < left.length; index += 1) value += left[index]! * right[index]!
@@ -129,7 +131,7 @@ function normalized(values: number[]): number[] {
   return values.map((value) => value / scale)
 }
 
-function subtractBasis(values: number[], basis?: number[][]): number[] {
+function subtractBasis(values: number[], basis?: FeatureVector[]): number[] {
   const output = values.slice()
   for (const vector of basis || []) {
     const projection = dot(output, vector)
@@ -224,11 +226,13 @@ function softmax(values: number[]): number[] {
   return weights.map((value) => value / total)
 }
 
-function jsSimilarity(left: number[], right: number[]): number {
+function jsSimilarity(left: number[], right: BankModel['counts']): number {
   const leftTotal = left.reduce((sum, value) => sum + value, 0)
-  const rightTotal = right.reduce((sum, value) => sum + value, 0) + ALPHA * DIMENSION
+  let rightSum = 0
+  for (const value of right) rightSum += value
+  const rightTotal = rightSum + ALPHA * DIMENSION
   const p = left.map((value) => value / leftTotal)
-  const q = right.map((value) => (value + ALPHA) / rightTotal)
+  const q = Array.from(right, (value) => (value + ALPHA) / rightTotal)
   const midpoint = p.map((value, index) => (value + q[index]!) / 2)
   const divergence = (values: number[]) =>
     values.reduce(

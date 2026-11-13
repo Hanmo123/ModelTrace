@@ -46,7 +46,8 @@ const emit = defineEmits<{
 
 const { presets, storageError, addPreset, updatePreset, removePreset } =
   usePresets();
-const { bank, error: bankError, load } = useBank();
+const { error: bankError, load: loadBank } = useBank();
+const preparingBank = ref(false);
 const {
   runStates,
   degradationRuns,
@@ -60,7 +61,7 @@ const {
   clearRun,
 } = useApiTest();
 const targets = computed(() => presets.value.flatMap(providerTargets));
-const testReady = computed(() => props.juice || !!bank.value);
+const testReady = computed(() => !preparingBank.value);
 const {
   isDirectBlocked,
   clearDirectFailures,
@@ -127,6 +128,7 @@ const terminalPreset = ref<ModelTarget | null>(null);
 const { sessions: terminalSessions, clear: clearTerminal } = useTerminalTest();
 const modeBusy = computed(
   () =>
+    preparingBank.value ||
     batchRunning.value ||
     !!busyModels.value.size ||
     proxyOpen.value ||
@@ -162,7 +164,6 @@ watch(selectedId, async () => {
   await nextTick();
   detailPane.value?.scrollTo({ top: 0 });
 });
-onMounted(load);
 
 async function selectTarget(target: ModelTarget) {
   selectedId.value = target.id;
@@ -174,7 +175,10 @@ async function selectTarget(target: ModelTarget) {
 
 function locked(providerId: string) {
   return (
-    proxyOpen.value || batchRunning.value || busyProviders.value.has(providerId)
+    preparingBank.value ||
+    proxyOpen.value ||
+    batchRunning.value ||
+    busyProviders.value.has(providerId)
   );
 }
 function configure(preset: ProviderPreset | null = null, channelId?: string) {
@@ -295,6 +299,16 @@ async function executeTests(
   juice = props.juice,
 ) {
   try {
+    if (!juice) {
+      preparingBank.value = true;
+      try {
+        if (!(await loadBank())) {
+          throw new Error(bankError.value || "指纹库加载失败，请重试。");
+        }
+      } finally {
+        preparingBank.value = false;
+      }
+    }
     list.forEach((target) => clearTerminal(target.id));
     if (juice) {
       if (batch) {
@@ -373,7 +387,7 @@ async function executeTests(
         </ActionTooltip>
         <Button
           v-if="proxyAllowed"
-          :disabled="batchRunning || !!busyProviders.size"
+          :disabled="preparingBank || batchRunning || !!busyProviders.size"
           title="测试结束后可撤销代理授权"
           size="sm"
           variant="ghost"
@@ -383,7 +397,7 @@ async function executeTests(
         <Button
           size="sm"
           variant="outline"
-          :disabled="proxyOpen"
+          :disabled="proxyOpen || preparingBank"
           @click="configure()"
           ><Plus data-icon="inline-start" />添加服务商</Button
         >
@@ -400,11 +414,11 @@ async function executeTests(
           @click="testAll"
         >
           <Loader2
-            v-if="batchRunning"
+            v-if="batchRunning || preparingBank"
             class="animate-spin"
             data-icon="inline-start"
           /><Zap v-else data-icon="inline-start" />
-          {{ batchRunning ? "批量测试中…" : "一键测全部" }}
+          {{ preparingBank ? "加载指纹库…" : batchRunning ? "批量测试中…" : "一键测全部" }}
         </Button>
       </div>
     </div>
@@ -506,7 +520,7 @@ async function executeTests(
           "
           :queued="queued.has(selected.id)"
           :direct-blocked="directBlocked.has(selected.id)"
-          :disabled="!bank || proxyOpen || batchRunning || isBusy(selected.id)"
+          :disabled="!testReady || proxyOpen || batchRunning || isBusy(selected.id)"
           @reset-direct="resetDirect(selected)"
           @test="test(selected)"
           @terminal="openTerminal(selected)"

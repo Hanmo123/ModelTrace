@@ -48,7 +48,7 @@ def main() -> None:
         parser.error("Requested model is absent from the registered family")
     bank_path = REPOSITORY / "data" / "unified_bank.json"
     family_path = REPOSITORY / "data" / f"{args.family}_bank.json"
-    copies = [REPOSITORY / "static" / "data" / "unified_bank.json", REPOSITORY / "web" / "public" / "data" / "unified_bank.json"]
+    copies = [REPOSITORY / "static" / "data" / "unified_bank.json"]
     protected = {path.resolve() for _, path in SOURCES.values()}
     protected.update(path.resolve() for path in [bank_path, family_path, *copies])
     if args.report.resolve() in protected or REPOSITORY in args.report.resolve().parents:
