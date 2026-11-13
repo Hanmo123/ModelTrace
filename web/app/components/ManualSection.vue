@@ -30,14 +30,16 @@ const minimums = computed(() =>
     Math.max(80, Math.ceil(challenge.expected_count * 0.55)),
   ),
 );
-// 展示用：实际解析出的数字个数；签名用：封顶到阈值，避免多余数字触发重算
+// 展示用：实际解析出的数字个数；重算签名同时包含正文，确保同数量替换也会更新结果。
 const parsedCounts = computed(() =>
   outputs.value.map((text) => parseNumbers(text || "").length),
 );
 const signature = computed(() =>
-  parsedCounts.value
-    .map((count, index) => Math.min(count, minimums.value[index] ?? 80))
-    .join(","),
+  outputs.value
+    .map((text, index) =>
+      `${Math.min(parsedCounts.value[index] ?? 0, minimums.value[index] ?? 80)}:${text}`,
+    )
+    .join("\0"),
 );
 // 任意一份回答达到长度阈值即可开始计算；后续回答达标后会自动重算
 const hasAnyComplete = computed(
