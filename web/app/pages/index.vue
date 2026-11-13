@@ -1,23 +1,22 @@
 <script setup lang="ts">
-import { FlaskConical, Github, Moon, PenLine, Sun, Zap } from "lucide-vue-next";
+import { Github, Moon, PenLine, Sun, Zap } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const mode = ref("auto");
 const manualTab = ref<InstanceType<typeof TabsTrigger> | null>(null);
 const autoTab = ref<InstanceType<typeof TabsTrigger> | null>(null);
-const degradationTab = ref<InstanceType<typeof TabsTrigger> | null>(null);
+const autoBusy = ref(false);
 const { isDark, toggle } = useTheme();
-const { unlocked, disable: disableDegradation } = useDegradationUnlock(async () => {
-  mode.value = "degradation";
-  await nextTick();
-  const trigger = degradationTab.value?.$el;
-  if (trigger instanceof HTMLElement) trigger.focus();
-});
+const { unlocked, disable: disableDegradation } = useDegradationUnlock(
+  () => {
+    void openAuto();
+  },
+  () => !autoBusy.value,
+);
 
 function closeDegradation() {
-  disableDegradation();
-  void openAuto();
+  if (disableDegradation()) void openAuto();
 }
 
 async function openAuto() {
@@ -62,16 +61,6 @@ async function openManual() {
               ><PenLine class="size-4 stroke-[1.5px]" />手动测试</span
             >
           </TabsTrigger>
-          <TabsTrigger
-            v-if="unlocked"
-            ref="degradationTab"
-            value="degradation"
-            class="border bg-secondary px-3 py-2 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-          >
-            <span class="flex items-center gap-1.5"
-              ><FlaskConical class="size-4 stroke-[1.5px]" />降智检测</span
-            >
-          </TabsTrigger>
         </TabsList>
         <div class="ml-auto flex items-center gap-2">
           <Button
@@ -108,16 +97,12 @@ async function openManual() {
         force-mount
         class="mt-0 flex min-h-0 flex-1 flex-col"
       >
-        <AutoSection @manual="openManual" />
-      </TabsContent>
-      <TabsContent
-        v-if="unlocked"
-        v-show="mode === 'degradation'"
-        value="degradation"
-        force-mount
-        class="mt-0 flex min-h-0 flex-1 flex-col"
-      >
-        <LazyDegradationSection @configure="openAuto" @close="closeDegradation" />
+        <AutoSection
+          :juice="unlocked"
+          @manual="openManual"
+          @busy="autoBusy = $event"
+          @close-juice="closeDegradation"
+        />
       </TabsContent>
     </Tabs>
   </main>

@@ -13,6 +13,10 @@ const FAMILY_TONES: Record<string, FamilyTone> = {
     dot: 'bg-orange-500',
     chip: 'border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-400',
   },
+  gemini: {
+    dot: 'bg-blue-500',
+    chip: 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-400',
+  },
 }
 
 const FALLBACK_TONE: FamilyTone = {

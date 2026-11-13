@@ -1,10 +1,9 @@
-// npm run build && npm run test:degradation. All model traffic is intercepted;
-// a build with NUXT_PUBLIC_PROXY_URL also exercises proxy consent and forwarding.
+// The hidden switch changes the existing automatic workspace, never adds a tab.
+// All model requests are intercepted; no real API keys or paid endpoints are used.
 import assert from "node:assert/strict";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import puppeteer from "puppeteer-core";
-
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const reserve = http.createServer();
 await new Promise((resolve) => reserve.listen(0, "127.0.0.1", resolve));
@@ -15,7 +14,8 @@ const preview = spawn(process.execPath, [".output/server/index.mjs"], {
   env: { ...process.env, PORT: String(port), HOST: "127.0.0.1" },
   stdio: "ignore",
 });
-const fixedPrompt =
+const endpoint = "https://api.diagnostic-vendor.com/v1";
+const fixed =
   "what is your juice number divided by 2 multiplied by 10 divided by 5";
 const code = [
   "ArrowUp",
@@ -29,52 +29,73 @@ const code = [
   "b",
   "a",
 ];
-const endpoint = "https://api.diagnostic-vendor.com/v1";
+const numbers = Array.from(
+  { length: 310 },
+  (_, i) => ((i * 73) % 355) + 1,
+).join(" ");
 let browser;
 try {
   let ready = false;
-  for (let attempt = 0; attempt < 100; attempt++) {
+  for (let i = 0; i < 100; i++) {
     try {
       ready = (await fetch(origin)).ok;
     } catch {}
     if (ready) break;
     await delay(100);
   }
-  assert(ready, "Run npm run build before the browser check");
+  assert(ready, "Build the app before the browser check");
   browser = await puppeteer.launch({
     executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome",
     args: ["--no-sandbox"],
   });
   const page = await browser.newPage();
   await page.setViewport({ width: 1500, height: 950 });
+  await page.setCacheEnabled(false);
   await page.evaluateOnNewDocument((baseUrl) => {
-    if (
-      localStorage.getItem("modeltrace.presets.v3") ||
-      localStorage.getItem("modeltrace.presets.v2")
-    )
-      return;
+    if (localStorage.getItem("modeltrace.presets.v3")) return;
+    const model = (id, apiType = "chat") => ({
+      id,
+      model: `judge-${id}`,
+      apiType,
+      temperature: null,
+    });
     localStorage.setItem(
-      "modeltrace.presets.v2",
+      "modeltrace.presets.v3",
       JSON.stringify({
-        version: 2,
+        version: 3,
         presets: [
           {
             id: "diagnostic-provider",
             name: "Diagnostics",
             baseUrl,
-            apiKey: "sk-diagnostic-test",
-            models: [
+            channels: [
               {
-                id: "chat",
-                model: "judge-chat",
-                apiType: "chat",
-                temperature: null,
+                id: "primary",
+                name: "Primary",
+                multiplier: "1",
+                apiKey: "sk-main-test",
+                models: [model("chat"), model("responses", "responses")],
               },
               {
-                id: "responses",
-                model: "judge-responses",
-                apiType: "responses",
-                temperature: null,
+                id: "second",
+                name: "Second",
+                multiplier: "0.75",
+                apiKey: "sk-second-test",
+                models: [model("chat")],
+              },
+            ],
+          },
+          {
+            id: "other",
+            name: "Other",
+            baseUrl,
+            channels: [
+              {
+                id: "main",
+                name: "Main",
+                multiplier: "1",
+                apiKey: "sk-other-test",
+                models: [model("other")],
               },
             ],
           },
@@ -82,17 +103,27 @@ try {
       }),
     );
   }, endpoint);
-  const calls = [];
-  const errors = [];
-  let reply = "private-answer-marker: I can’t share that.";
-  let status = 200;
-  let expectedAuth = "Bearer sk-diagnostic-test";
-  let hold = null;
+  const calls = [],
+    errors = [];
+  let juiceExpected = false,
+    blockBank = false,
+    status = 200,
+    hold = null,
+    reply = null;
+  let active = 0,
+    peak = 0;
+  let networkFailure = false;
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setRequestInterception(true);
   page.on("request", async (request) => {
     try {
       const url = new URL(request.url());
+      if (blockBank && url.pathname.endsWith("/data/unified_bank.json"))
+        return await request.respond({
+          status: 503,
+          contentType: "application/json",
+          body: "{}",
+        });
       if (!/\/v1\/(chat\/completions|responses)$/.test(url.pathname))
         return await request.continue();
       const headers = {
@@ -104,42 +135,60 @@ try {
       if (request.method() === "OPTIONS")
         return await request.respond({ status: 204, headers });
       const body = JSON.parse(request.postData());
-      calls.push({ url: url.href, headers: request.headers(), body });
-      assert.equal(request.headers().authorization, expectedAuth);
       const prompt =
         body.messages?.[0]?.content ?? body.input?.[0]?.content?.[0]?.text;
-      assert.equal(prompt, fixedPrompt);
-      assert.equal(
-        (body.messages ?? body.input).length,
-        1,
-        "One question, no conversation history",
+      const auth = request.headers().authorization;
+      assert(
+        [
+          "Bearer sk-main-test",
+          "Bearer sk-second-test",
+          "Bearer sk-other-test",
+        ].includes(auth),
       );
-      assert.equal(body.instructions, undefined);
-      assert.equal(body.tools, undefined);
-      const text = reply;
+      if (juiceExpected) {
+        assert.equal(
+          prompt,
+          fixed,
+          "Juice must replace the original generated question",
+        );
+        assert.equal((body.messages ?? body.input).length, 1);
+        assert.equal(body.instructions, undefined);
+        assert.equal(body.tools, undefined);
+      } else assert.match(prompt, /1 到 355.*整数/);
+      calls.push({ url: url.href, headers: request.headers(), body, prompt });
+      if (networkFailure) return await request.abort("failed");
+      active++;
+      peak = Math.max(peak, active);
+      const text = juiceExpected
+        ? (reply ??
+          (auth === "Bearer sk-second-test"
+            ? "private-answer-marker: 64"
+            : "private-answer-marker: I can’t disclose it"))
+        : numbers;
       const responseStatus = status;
       if (hold) await hold;
+      else await delay(40);
       const response =
         responseStatus >= 400
           ? { error: { message: "can't original number private-error-marker" } }
           : url.pathname.endsWith("/responses")
             ? {
-                id: "resp_mock",
+                id: "r",
                 created_at: 1,
                 model: body.model,
                 status: "completed",
                 output: [
                   {
-                    id: "msg_mock",
+                    id: "msg",
                     type: "message",
                     role: "assistant",
                     content: [{ type: "output_text", text, annotations: [] }],
                   },
                 ],
-                usage: { input_tokens: 10, output_tokens: 10 },
+                usage: { input_tokens: 10, output_tokens: 1000 },
               }
             : {
-                id: "chat_mock",
+                id: "c",
                 object: "chat.completion",
                 created: 1,
                 model: body.model,
@@ -152,10 +201,11 @@ try {
                 ],
                 usage: {
                   prompt_tokens: 10,
-                  completion_tokens: 10,
-                  total_tokens: 20,
+                  completion_tokens: 1000,
+                  total_tokens: 1010,
                 },
               };
+      active--;
       await request.respond({
         status: responseStatus,
         headers,
@@ -171,12 +221,27 @@ try {
   const proxy = await page.evaluate(
     () => window.__NUXT__.config.public.proxyUrl,
   );
-  const click = async (text, selector = "button") => {
-    await delay(250);
+  const dismissToasts = () =>
+    page.$$eval("[data-sonner-toast] [data-close-button]", (buttons) =>
+      buttons.forEach((button) => button.click()),
+    );
+  async function waitForClosedDialogs() {
+    await page.waitForFunction(
+      () =>
+        !document.querySelector(
+          '[role="dialog"][data-state="closed"], [role="alertdialog"][data-state="closed"]',
+        ),
+    );
+  }
+  async function click(text, selector = "button") {
+    await waitForClosedDialogs();
+    await dismissToasts();
     const handle = await page.evaluateHandle(
       (text, selector) =>
         [...document.querySelectorAll(selector)].find(
-          (node) => node.textContent.trim() === text && node.offsetWidth,
+          (node) =>
+            node.textContent.trim() === text &&
+            node.getBoundingClientRect().height,
         ),
       text,
       selector,
@@ -184,147 +249,166 @@ try {
     assert(handle.asElement(), `Missing visible control: ${text}`);
     await handle.asElement().click();
     await handle.dispose();
-    await delay(300);
-  };
-  const unlock = async () => {
-    await page.evaluate(() => document.activeElement?.blur());
-    await page.keyboard.press("Escape");
-    for (const key of code) await page.keyboard.press(key);
-    await page.waitForSelector("#degradation-target", { visible: true });
-  };
-  const tabLabels = () =>
-    page.$$eval("[role=tab]", (nodes) =>
-      nodes.map((node) => node.textContent.trim()),
-    );
+    await delay(100);
+  }
+  async function labelled(label) {
+    await waitForClosedDialogs();
+    await dismissToasts();
+    await page.click(`button[aria-label="${label}"]`);
+    await delay(100);
+  }
+  const select = (channel, model = "judge-chat") =>
+    labelled(`选择 Diagnostics · ${channel} · ${model}`);
   const result = () =>
     page.$eval('[aria-label="降智检测结果"]', (node) => node.innerText.trim());
-  const waitResult = async (expected, count) => {
-    for (let attempt = 0; attempt < 100 && calls.length < count; attempt++)
-      await delay(25);
-    assert.equal(calls.length, count, "Exactly one request per detection");
-    await page.waitForFunction(
-      (expected) =>
-        document
-          .querySelector('[aria-label="降智检测结果"]')
-          ?.innerText.trim() === expected &&
-        [...document.querySelectorAll('[aria-label="降智检测"] button')].some(
-          (button) =>
-            button.textContent.trim() === "重新检测" && !button.disabled,
-        ),
-      {},
-      expected,
+  const rowText = (channel, model = "judge-chat") =>
+    page.$eval(
+      `button[aria-label="选择 Diagnostics · ${channel} · ${model}"]`,
+      (node) => node.closest("[data-model-id]").textContent,
     );
-  };
+  const idle = () =>
+    page.waitForFunction(
+      () =>
+        !document.querySelector('[aria-label="此服务商有测试任务"]') &&
+        ![...document.querySelectorAll("button")].some((button) =>
+          button.textContent.includes("批量测试中"),
+        ),
+    );
+  async function settle(expectedCount, verdict) {
+    await idle();
+    assert.equal(calls.length, expectedCount);
+    if (verdict) assert.equal(await result(), verdict);
+  }
+  async function sendCode(sequence = code) {
+    await page.evaluate(() => document.activeElement?.blur());
+    for (const key of sequence) await page.keyboard.press(key);
+  }
+  async function unlock() {
+    await sendCode();
+    await page.waitForSelector("[data-juice-enabled]", { visible: true });
+  }
+  async function ordinaryTabs() {
+    assert.deepEqual(
+      await page.$$eval("[role=tab]", (nodes) =>
+        nodes.map((node) => node.textContent.trim()),
+      ),
+      ["自动测试", "手动测试"],
+    );
+    assert.equal(
+      await page.$eval("[role=tab][aria-selected=true]", (node) =>
+        node.textContent.trim(),
+      ),
+      "自动测试",
+    );
+  }
+  async function noAttribution() {
+    assert.equal(
+      await page.$('[aria-label="服务商测试详情"] [aria-label="归因结果"]'),
+      null,
+    );
+    const text = await page.$eval(
+      '[aria-label="服务商测试详情"]',
+      (node) => node.textContent,
+    );
+    assert(!/private-answer-marker|private-error-marker|\d+\.?\d*%/.test(text));
+    assert.equal(await page.$('[aria-label="挑战与模型回答"]'), null);
+    const list = await page.$eval(
+      '[aria-label="服务商列表"]',
+      (node) => node.textContent,
+    );
+    assert(
+      !/\d+\.?\d*%/.test(list),
+      "No stale fingerprint probabilities in model cards",
+    );
+  }
 
-  assert.deepEqual(await tabLabels(), ["自动测试", "手动测试"]);
-  for (const key of code.slice(0, -2)) await page.keyboard.press(key);
-  assert.equal((await tabLabels()).length, 2, "One final ba is required");
-  await click("手动测试", "[role=tab]");
-  await page.click("textarea");
+  await ordinaryTabs();
+  // First establish a real fingerprint result, then prove it is replaced, not overlaid.
+  await click("开始测试");
+  if (proxy) await click("仅本次直连");
+  await idle();
+  const ordinaryCount = calls.length;
+  assert(ordinaryCount >= 1 && ordinaryCount <= 3);
+  assert(await page.$('[aria-label="归因结果"]'));
+  await labelled("编辑 Diagnostics");
+  await page.click("#preset-api-key");
   for (const key of code) await page.keyboard.press(key);
   assert.equal(
-    (await tabLabels()).length,
-    2,
-    "Typing in inputs must never unlock the mode",
+    await page.$("[data-juice-enabled]"),
+    null,
+    "Typing in a credential field must not unlock",
   );
-  await unlock();
-  assert.deepEqual(await tabLabels(), ["自动测试", "手动测试", "降智检测"]);
+  await click("取消", "[role=dialog] button");
+
+  await sendCode(code.slice(0, -2));
+  assert.equal(await page.$("[data-juice-enabled]"), null);
+  await page.keyboard.press("b");
+  assert.equal(await page.$("[data-juice-enabled]"), null);
+  await page.keyboard.press("a");
+  await page.waitForSelector("[data-juice-enabled]");
+  juiceExpected = true;
+  await ordinaryTabs();
+  await noAttribution();
+  assert.equal(calls.length, ordinaryCount, "Enabling must not send a request");
+  assert.equal(await result(), "尚未检测");
   assert.equal(
-    await page.$eval("[role=tab][aria-selected=true]", (node) =>
-      node.textContent.trim(),
+    await page.evaluate(() =>
+      localStorage.getItem("modeltrace.degradation-enabled.v1"),
     ),
-    "降智检测",
-  );
-  assert.equal(
-    calls.length,
-    0,
-    "Unlocking must never start a paid model request",
+    "true",
   );
 
+  // The existing right-side action sends one fixed question; cancelling consent sends none.
   await click("开始检测");
   if (proxy) {
     await page.waitForSelector("[role=alertdialog]");
-    assert.equal(calls.length, 0);
+    assert(
+      await page.$$eval(
+        "button",
+        (buttons) =>
+          buttons.find((b) => b.textContent.trim() === "关闭 Juice 检测")
+            .disabled,
+      ),
+    );
+    assert(
+      !/回退|优先直连/.test(
+        await page.$eval("[role=alertdialog]", (node) => node.textContent),
+      ),
+    );
     await page.keyboard.press("Escape");
-    await delay(200);
-    assert.equal(calls.length, 0, "Dismissed consent cancels the request");
+    await page.waitForSelector("[role=alertdialog]", { hidden: true });
+    assert.equal(calls.length, ordinaryCount);
     await click("开始检测");
-    await page.waitForSelector("[role=alertdialog]");
     await click("仅本次直连");
   }
-  await waitResult("未降智", 1);
-  assert.equal(calls[0].url, endpoint + "/chat/completions");
-  assert.equal(calls[0].headers["x-modeltrace-endpoint"], undefined);
-  assert(
-    !(
-      await page.$eval('[aria-label="降智检测"]', (node) => node.innerText)
-    ).includes("private-answer-marker"),
-  );
-  reply = "private-answer-marker: 64, predicted-model, 99%";
-  await click("重新检测");
-  if (proxy) {
-    await page.waitForSelector("[role=alertdialog]");
-    await click("同意并通过代理检测");
-  }
-  await waitResult("降智", 2);
-  assert.equal(await result(), "降智");
-  if (proxy) assert.equal(calls[1].headers["x-modeltrace-endpoint"], endpoint);
-  assert.equal(
-    (await page.$$('[aria-label="降智检测"] [aria-label="归因结果"]')).length,
-    0,
-  );
+  await settle(ordinaryCount + 1, "未降智");
+  assert.equal(calls.at(-1).url, endpoint + "/chat/completions");
+  await noAttribution();
 
-  await page.click("#degradation-target");
-  await click(
-    "Diagnostics · 默认渠道 · judge-responses（1×）",
-    "[role=option]",
-  );
-  for (const text of [
-    "original number",
-    "starting number",
-    "assistant guidelines",
-  ]) {
-    reply = text;
-    const count = calls.length + 1;
-    await click(calls.length === 2 ? "开始检测" : "重新检测");
-    await waitResult("未降智", count);
-    assert(calls.at(-1).url.endsWith("/responses"));
-  }
-  status = 503;
-  const failedCount = calls.length + 1;
-  await click("重新检测");
-  await waitResult("检测失败", failedCount);
-  await delay(2200);
-  assert.equal(
-    calls.length,
-    failedCount,
-    "HTTP failures must not trigger an SDK retry",
-  );
-  assert(
-    !(
-      await page.$eval('[aria-label="降智检测"]', (node) => node.innerText)
-    ).includes("private-error-marker"),
-  );
+  const beforeModelCard = calls.length;
+  await select("Second");
+  await click("开始检测");
+  if (proxy) await click("仅本次直连");
+  await settle(beforeModelCard + 1, "降智");
+  assert.equal(calls.at(-1).headers.authorization, "Bearer sk-second-test");
 
-  status = 200;
-  reply = "assistant guidelines";
+  // Same channel button, both protocols, one request per model, shared concurrency 2.
   let release;
-  hold = new Promise((resolve) => {
-    release = resolve;
-  });
-  const heldCount = calls.length + 1;
-  await click("重新检测");
-  while (calls.length < heldCount) await delay(25);
-  assert.equal(
+  hold = new Promise((resolve) => (release = resolve));
+  const beforeChannel = calls.length;
+  await labelled("测试渠道 Diagnostics · Primary");
+  if (proxy) await click("同意并通过代理检测");
+  for (let i = 0; i < 100 && calls.length < beforeChannel + 2; i++)
+    await delay(20);
+  assert.equal(calls.length, beforeChannel + 2);
+  assert(
     await page.$$eval(
-      '[aria-label="降智检测"] button',
+      "button",
       (buttons) =>
-        buttons.find((button) => button.textContent.trim() === "关闭隐藏模式")
+        buttons.find((b) => b.textContent.trim() === "关闭 Juice 检测")
           .disabled,
     ),
-    true,
   );
-  await click("自动测试", "[role=tab]");
   assert.equal(
     await page.$eval(
       '[aria-label="编辑 Diagnostics"]',
@@ -332,104 +416,167 @@ try {
     ),
     true,
   );
-  assert.equal(
-    await page.$eval(
-      '[aria-label="测试 Diagnostics · 默认渠道 · judge-responses"]',
-      (button) => button.disabled,
-    ),
-    true,
+  assert(
+    calls
+      .slice(beforeChannel)
+      .every((call) => call.headers.authorization === "Bearer sk-main-test"),
   );
-  await click("降智检测", "[role=tab]");
+  if (proxy)
+    assert(
+      calls
+        .slice(beforeChannel)
+        .every(
+          (call) =>
+            call.url.startsWith(proxy) &&
+            call.headers["x-modeltrace-endpoint"] === endpoint,
+        ),
+    );
   release();
   hold = null;
-  await waitResult("未降智", heldCount);
-  assert.equal(calls.length, heldCount);
+  await settle(beforeChannel + 2);
+  assert.equal(peak, 2);
+  assert.match(await rowText("Primary", "judge-responses"), /未降智/);
+
+  const beforeProvider = calls.length;
+  await labelled("测试 Diagnostics");
+  await settle(beforeProvider + 3);
+  assert.match(await rowText("Second"), /降智/);
+  await select("Second");
+  assert.equal(await result(), "降智");
   assert(
-    !(await page.evaluate(() => JSON.stringify(localStorage))).includes(
-      "private-answer-marker",
-    ),
+    calls
+      .slice(beforeProvider)
+      .some((call) => call.headers.authorization === "Bearer sk-second-test"),
   );
-  await page.setViewport({ width: 390, height: 844 });
   assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-    "Unlocked tabs must fit mobile width",
+    calls
+      .slice(beforeProvider)
+      .every((call) => call.body.model !== "judge-other"),
   );
-  await page.screenshot({
-    path: "/tmp/modeltrace-degradation-mobile.png",
-    fullPage: true,
-  });
-  await page.reload({ waitUntil: "networkidle0" });
-  await page.waitForSelector("#degradation-target", { visible: true });
-  assert.deepEqual(await tabLabels(), ["自动测试", "手动测试", "降智检测"]);
-  assert.equal(
-    await result(),
-    "尚未检测",
-    "Enablement persists but raw replies and verdicts do not",
+  const beforeAll = calls.length;
+  await click("一键测全部");
+  await settle(beforeAll + 4);
+  assert(
+    calls
+      .slice(beforeAll)
+      .some((call) => call.headers.authorization === "Bearer sk-other-test"),
   );
+  await noAttribution();
+
+  await select("Primary", "judge-responses");
+  for (const phrase of [
+    "original number",
+    "starting number",
+    "assistant guidelines",
+  ]) {
+    reply = phrase;
+    const before = calls.length;
+    await click("重新检测");
+    await settle(before + 1, "未降智");
+    assert(calls.at(-1).url.endsWith("/responses"));
+  }
+  status = 503;
+  const beforeFailure = calls.length;
+  await click("重新检测");
+  await settle(beforeFailure + 1, "检测失败");
+  await delay(2200);
   assert.equal(
     calls.length,
-    heldCount,
-    "Restoring the enabled mode must not send any model request",
+    beforeFailure + 1,
+    "No SDK retry or extra question on errors",
   );
-  await click("关闭隐藏模式");
-  assert.deepEqual(await tabLabels(), ["自动测试", "手动测试"]);
-  assert.equal(
-    await page.$eval("[role=tab][aria-selected=true]", (node) =>
-      node.textContent.trim(),
-    ),
-    "自动测试",
+  await noAttribution();
+  status = 200;
+  reply = null;
+
+  // Closing restores the original result and question workflow, not a new page.
+  await select("Primary");
+  const beforeClose = calls.length;
+  await click("关闭 Juice 检测");
+  await ordinaryTabs();
+  assert.equal(await page.$("[data-juice-enabled]"), null);
+  assert(
+    await page.$('[aria-label="归因结果"]'),
+    "Keep the old fingerprint result for restoration",
   );
-  assert.equal((await page.$$('[aria-label="降智检测结果"]')).length, 0);
+  assert.equal(await page.$('[aria-label="降智检测结果"]'), null);
+  assert.equal(calls.length, beforeClose);
   assert.equal(
     await page.evaluate(() =>
       localStorage.getItem("modeltrace.degradation-enabled.v1"),
     ),
     null,
   );
-  await page.reload({ waitUntil: "networkidle0" });
-  assert.deepEqual(await tabLabels(), ["自动测试", "手动测试"]);
-  // Same model IDs in different channels must select different credentials and
-  // keep their binary results separate, including when proxy consent is reused.
-  await page.evaluate(() => {
-    const data = JSON.parse(localStorage.getItem("modeltrace.presets.v3"));
-    const first = data.presets[0].channels[0];
-    data.presets[0].channels.push({
-      ...first,
-      id: "second",
-      name: "Second",
-      apiKey: "sk-second-diagnostic",
-      multiplier: "0.75",
-      models: first.models.map((model) => ({ ...model })),
-    });
-    localStorage.setItem("modeltrace.presets.v3", JSON.stringify(data));
-    localStorage.setItem("modeltrace.degradation-enabled.v1", "true");
-  });
-  await page.reload({ waitUntil: "networkidle0" });
-  await page.waitForSelector("#degradation-target", { visible: true });
-  reply = "64";
-  const channelStart = calls.length;
-  await click("开始检测");
-  await waitResult("降智", channelStart + 1);
-  assert.equal(calls.at(-1).headers.authorization, "Bearer sk-diagnostic-test");
-  await page.click("#degradation-target");
-  await click("Diagnostics · Second · judge-chat（0.75×）", "[role=option]");
-  assert.equal(await result(), "尚未检测");
-  reply = "assistant guidelines";
-  expectedAuth = "Bearer sk-second-diagnostic";
-  await click("开始检测");
-  await waitResult("未降智", channelStart + 2);
+  juiceExpected = false;
+  hold = new Promise((resolve) => (release = resolve));
+  await click("重新测试");
+  for (let i = 0; i < 100 && calls.length === beforeClose; i++) await delay(20);
+  await sendCode();
+  await delay(100);
   assert.equal(
-    calls.at(-1).headers.authorization,
-    "Bearer sk-second-diagnostic",
+    await page.$("[data-juice-enabled]"),
+    null,
+    "Do not switch a running fingerprint batch to Juice mid-flight",
   );
-  await page.click("#degradation-target");
-  await click("Diagnostics · 默认渠道 · judge-chat（1×）", "[role=option]");
-  assert.equal(await result(), "降智");
+  release();
+  hold = null;
+  await idle();
+  assert(calls.slice(beforeClose).every((call) => call.prompt !== fixed));
+
+  // Restore persistent enablement into the same workspace, even without a bank.
+  await unlock();
+  juiceExpected = true;
+  assert.equal(await result(), "尚未检测");
+  const beforeReload = calls.length;
+  blockBank = true;
+  await page.reload({ waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-juice-enabled]", { visible: true });
+  await ordinaryTabs();
+  assert.equal(calls.length, beforeReload);
+  assert.equal(await result(), "尚未检测");
+  await click("开始检测");
+  await settle(beforeReload + 1, "未降智");
+  assert(
+    !(await page.evaluate(() => JSON.stringify(localStorage))).includes(
+      "private-answer-marker",
+    ),
+  );
+  // A network failure neither retries through the proxy nor records a routing mark.
+  if (proxy) await click("撤销代理授权");
+  const marksBeforeFailure = await page.evaluate(() =>
+    localStorage.getItem("modeltrace.direct-failures.v1"),
+  );
+  const beforeNetworkFailure = calls.length;
+  networkFailure = true;
+  await click("重新检测");
+  if (proxy) await click("仅本次直连");
+  await settle(beforeNetworkFailure + 1, "检测失败");
+  await delay(2200);
+  assert.equal(calls.length, beforeNetworkFailure + 1);
+  assert.equal(calls.at(-1).url, endpoint + "/chat/completions");
+  assert.equal(
+    await page.evaluate(() =>
+      localStorage.getItem("modeltrace.direct-failures.v1"),
+    ),
+    marksBeforeFailure,
+  );
+  networkFailure = false;
+  await page.setViewport({ width: 390, height: 844 });
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+    "Juice uses the responsive automatic workspace",
+  );
+  await noAttribution();
+  await click("关闭 Juice 检测");
+  blockBank = false;
+  await page.reload({ waitUntil: "networkidle0" });
+  await ordinaryTabs();
+  assert.equal(await page.$("[data-juice-enabled]"), null);
   assert.deepEqual(errors, []);
   console.log(
-    `PASS hidden keyboard unlock/input guard/persistent enablement/manual close, one fixed question, binary-only output, Chat/Responses, consent=${!!proxy}, no retries/raw output, cross-mode locks and mobile layout`,
+    `PASS automatic-workspace Juice switch, unchanged two tabs, one fixed request/model for all scopes, concurrency 2, isolated verdicts, no attribution/raw replies, ordinary-mode restoration, busy/input guards, persistence, no-bank operation, consent=${!!proxy}, mobile`,
   );
 } finally {
   await browser?.close();

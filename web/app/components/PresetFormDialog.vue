@@ -50,6 +50,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:open": [value: boolean];
   save: [input: ProviderInput];
+  remove: [];
 }>();
 const newModel = (model = ""): ProviderModel => ({
   id: crypto.randomUUID(),
@@ -590,6 +591,15 @@ async function submit() {
           </FieldGroup>
         </div>
         <DialogFooter class="shrink-0">
+          <Button
+            v-if="preset"
+            type="button"
+            variant="ghost"
+            class="text-destructive hover:bg-destructive/10 hover:text-destructive sm:mr-auto"
+            :disabled="disabled"
+            @click="emit('remove')"
+            ><Trash2 data-icon="inline-start" />删除服务商</Button
+          >
           <Button
             type="button"
             variant="outline"

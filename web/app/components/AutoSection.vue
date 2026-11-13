@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { Loader2, PenLine, Plus, Server, Zap } from "lucide-vue-next";
+import { Loader2, PenLine, Plus, Server, X, Zap } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import ActionTooltip from "@/components/ActionTooltip.vue";
 import {
   Empty,
   EmptyContent,
@@ -33,13 +35,23 @@ import {
   type ProviderPreset,
 } from "@/lib/providers";
 
-const emit = defineEmits<{ manual: [] }>();
+const props = withDefaults(defineProps<{ juice?: boolean }>(), {
+  juice: false,
+});
+const emit = defineEmits<{
+  manual: [];
+  closeJuice: [];
+  busy: [value: boolean];
+}>();
 
 const { presets, storageError, addPreset, updatePreset, removePreset } =
   usePresets();
 const { bank, error: bankError, load } = useBank();
 const {
   runStates,
+  degradationRuns,
+  runDegradation,
+  runDegradationBatch,
   batchRunning,
   queuedIds,
   isBusy,
@@ -48,6 +60,7 @@ const {
   clearRun,
 } = useApiTest();
 const targets = computed(() => presets.value.flatMap(providerTargets));
+const testReady = computed(() => props.juice || !!bank.value);
 const {
   isDirectBlocked,
   clearDirectFailures,
@@ -92,9 +105,11 @@ const {
   allow: allowProxy,
   revoke: revokeProxy,
 } = useProxyConsent(proxyBaseURL);
-const pendingTest = ref<{ targets: ModelTarget[]; batch: boolean } | null>(
-  null,
-);
+const pendingTest = ref<{
+  targets: ModelTarget[];
+  batch: boolean;
+  juice: boolean;
+} | null>(null);
 const pendingProviderCount = computed(
   () =>
     new Set(pendingTest.value?.targets.map((target) => target.providerId)).size,
@@ -110,6 +125,27 @@ const pendingChannelCount = computed(
 const terminalOpen = ref(false);
 const terminalPreset = ref<ModelTarget | null>(null);
 const { sessions: terminalSessions, clear: clearTerminal } = useTerminalTest();
+const modeBusy = computed(
+  () =>
+    batchRunning.value ||
+    !!busyModels.value.size ||
+    proxyOpen.value ||
+    dialogOpen.value ||
+    deleteOpen.value ||
+    terminalOpen.value,
+);
+watch(modeBusy, (value) => emit("busy", value), {
+  immediate: true,
+  flush: "sync",
+});
+watch(
+  () => props.juice,
+  (enabled) => {
+    // Keep fingerprint results for restoring the ordinary automatic view.
+    if (!enabled) degradationRuns.value = {};
+    void nextTick(() => detailPane.value?.scrollTo({ top: 0 }));
+  },
+);
 
 watch(
   () => targets.value.map((target) => target.id),
@@ -172,6 +208,12 @@ function save(input: ProviderInput) {
   }
   toast.success("服务商配置已保存", { id: "provider-saved", duration: 1800 });
 }
+function requestDelete() {
+  if (!editing.value || locked(editing.value.id)) return;
+  deleting.value = editing.value;
+  dialogOpen.value = false;
+  deleteOpen.value = true;
+}
 function confirmDelete() {
   if (!deleting.value || locked(deleting.value.id)) return;
   providerTargets(deleting.value).forEach((target) => clearResult(target.id));
@@ -182,18 +224,23 @@ function confirmDelete() {
 }
 
 function requestTests(input: ModelTarget[], batch: boolean) {
-  if (!bank.value || proxyOpen.value || batchRunning.value) return;
+  if (!testReady.value || proxyOpen.value || batchRunning.value) return;
   const list = input
     .filter((target) => !isBusy(target.id))
     .map((target) => ({ ...target }));
   if (!list.length) return;
   selectedId.value = list[0]!.id;
   if (proxyBaseURL && !proxyAllowed.value) {
-    pendingTest.value = { targets: list, batch };
+    pendingTest.value = { targets: list, batch, juice: props.juice };
     proxyOpen.value = true;
     return;
   }
-  void executeTests(list, batch, proxyAllowed.value ? proxyBaseURL : undefined);
+  void executeTests(
+    list,
+    batch,
+    proxyAllowed.value ? proxyBaseURL : undefined,
+    props.juice,
+  );
 }
 function test(target: ModelTarget) {
   requestTests([target], false);
@@ -214,13 +261,19 @@ function consentProxy() {
   proxyOpen.value = false;
   if (!pending || !proxyBaseURL) return;
   allowProxy();
-  void executeTests(pending.targets, pending.batch, proxyBaseURL);
+  void executeTests(
+    pending.targets,
+    pending.batch,
+    proxyBaseURL,
+    pending.juice,
+  );
 }
 function declineProxy() {
   const pending = pendingTest.value;
   pendingTest.value = null;
   proxyOpen.value = false;
-  if (pending) void executeTests(pending.targets, pending.batch);
+  if (pending)
+    void executeTests(pending.targets, pending.batch, undefined, pending.juice);
 }
 function isNetworkFailure(id: string) {
   const state = runStates.value[id];
@@ -239,10 +292,29 @@ async function executeTests(
   list: ModelTarget[],
   batch: boolean,
   proxyURL?: string,
+  juice = props.juice,
 ) {
   try {
     list.forEach((target) => clearTerminal(target.id));
-    if (batch) {
+    if (juice) {
+      if (batch) {
+        const states = await runDegradationBatch(list, proxyURL);
+        const normal = states.filter(
+          (state) => state.verdict === "normal",
+        ).length;
+        const degraded = states.filter(
+          (state) => state.verdict === "degraded",
+        ).length;
+        toast.success(
+          `Juice 检测完成：未降智 ${normal}，降智 ${degraded}，检测失败 ${states.length - normal - degraded}`,
+        );
+      } else {
+        const target = list[0]!;
+        const state = await runDegradation(target, proxyURL);
+        if (state.status === "failed")
+          toast.error(`「${targetLabel(target)}」检测失败，请查看详情`);
+      }
+    } else if (batch) {
       const states = await runBatch(list, proxyURL);
       const success = states.filter(
         (state) => state.status === "success",
@@ -271,6 +343,9 @@ async function executeTests(
     >
       <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <h1 class="text-sm font-semibold">自动测试</h1>
+        <Badge v-if="juice" variant="secondary" data-juice-enabled
+          >Juice 检测已启用</Badge
+        >
         <span class="text-xs text-muted-foreground"
           >{{ presets.length }} 个服务商</span
         >
@@ -279,6 +354,23 @@ async function executeTests(
         }}</span>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <ActionTooltip
+          v-if="juice"
+          :disabled="modeBusy"
+          :text="
+            modeBusy
+              ? '请等待任务结束并关闭弹窗后再切换'
+              : '关闭 Juice 检测，恢复原来的自动测试题目'
+          "
+        >
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="modeBusy"
+            @click="emit('closeJuice')"
+            ><X data-icon="inline-start" />关闭 Juice 检测</Button
+          >
+        </ActionTooltip>
         <Button
           v-if="proxyAllowed"
           :disabled="batchRunning || !!busyProviders.size"
@@ -298,7 +390,7 @@ async function executeTests(
         <Button
           size="sm"
           :disabled="
-            !bank ||
+            !testReady ||
             !targets.length ||
             batchRunning ||
             proxyOpen ||
@@ -317,10 +409,12 @@ async function executeTests(
       </div>
     </div>
     <Alert
-      v-if="storageError || bankError || routingStorageError"
-      :variant="storageError || bankError ? 'destructive' : 'default'"
+      v-if="storageError || (!juice && bankError) || routingStorageError"
+      :variant="
+        storageError || (!juice && bankError) ? 'destructive' : 'default'
+      "
       ><AlertDescription>{{
-        storageError || bankError || routingStorageError
+        storageError || (!juice && bankError) || routingStorageError
       }}</AlertDescription></Alert
     >
     <div
@@ -357,23 +451,28 @@ async function executeTests(
           :preset="preset"
           :selected-id="selectedId"
           :runs="runStates"
+          :juice="juice"
+          :diagnostics="degradationRuns"
           :queued="queued"
           :busy-models="busyModels"
           :direct-blocked="directBlocked"
-          :disabled="!bank || proxyOpen || batchRunning"
+          :disabled="!testReady || proxyOpen || batchRunning"
           :locked="locked(preset.id)"
           @select="selectTarget"
-          @test="test"
           @test-provider="testProvider(preset)"
           @test-channel="testChannel(preset, $event)"
           @edit="configure(preset)"
           @edit-channel="configure(preset, $event)"
-          @remove="
-            deleting = preset;
-            deleteOpen = true;
-          "
         />
-        <p class="px-1 text-xs leading-relaxed text-muted-foreground">
+        <p
+          v-if="juice"
+          class="px-1 text-xs leading-relaxed text-muted-foreground"
+        >
+          Juice
+          检测已替换原来的自动测试：每个模型仅请求一次固定提示词，不自动重试或回退通道；全局并发仍为
+          2。失败只显示检测失败，不做二元判定。测试会消耗 API 额度。
+        </p>
+        <p v-else class="px-1 text-xs leading-relaxed text-muted-foreground">
           每个模型最多 3 题，归因概率达到 99% 即停止后续调用。单个与批量测试共用
           2 个并发名额，其他模型自动排队。批量测试优先直连；网络/CORS
           失败会按模型记住，并在已授权时回退代理。重试同一道题可能额外消耗 API
@@ -385,8 +484,17 @@ async function executeTests(
         aria-label="服务商测试详情"
         class="min-h-0 overflow-y-auto"
       >
+        <DegradationResultDetail
+          v-if="selected && juice"
+          :preset="selected"
+          :run="degradationRuns[selected.id]"
+          :queued="queued.has(selected.id)"
+          :busy="isBusy(selected.id)"
+          :disabled="proxyOpen || batchRunning || isBusy(selected.id)"
+          @test="test(selected)"
+        />
         <ProviderTestDetail
-          v-if="selected"
+          v-else-if="selected"
           :preset="selected"
           :run="runStates[selected.id]"
           :terminal="
@@ -407,10 +515,14 @@ async function executeTests(
         <Empty v-else class="min-h-80 rounded-md border lg:h-full">
           <EmptyHeader>
             <EmptyMedia variant="icon"><Server /></EmptyMedia>
-            <EmptyTitle>模型测试详情</EmptyTitle>
-            <EmptyDescription
-              >选择左侧渠道下的模型，在这里查看独立的挑战、模型回答和归因结果。</EmptyDescription
-            >
+            <EmptyTitle>{{
+              juice ? "Juice 检测结果" : "模型测试详情"
+            }}</EmptyTitle>
+            <EmptyDescription>{{
+              juice
+                ? "选择左侧渠道下的模型，在这里查看是否降智。"
+                : "选择左侧渠道下的模型，在这里查看独立的挑战、模型回答和归因结果。"
+            }}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       </section>
@@ -419,9 +531,11 @@ async function executeTests(
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{{
-            pendingTest?.batch
-              ? "是否允许直连失败后使用代理？"
-              : "是否通过 Cloudflare 代理测试？"
+            pendingTest?.juice
+              ? "是否通过 Cloudflare 代理进行 Juice 检测？"
+              : pendingTest?.batch
+                ? "是否允许直连失败后使用代理？"
+                : "是否通过 Cloudflare 代理测试？"
           }}</AlertDialogTitle>
           <AlertDialogDescription>
             即将{{ pendingTest?.batch ? "批量测试" : "测试" }}
@@ -429,13 +543,22 @@ async function executeTests(
               pendingProviderCount
             }}
             个服务商、{{ pendingChannelCount }} 个渠道）。
-            <template v-if="pendingTest?.batch">
+            <template v-if="pendingTest?.juice"
+              >每个模型只发送一次固定提示词，不自动重试或切换通道。</template
+            >
+            <template v-else-if="pendingTest?.batch">
               批量测试优先直连每个模型；发生网络/CORS
               错误，或已有直连失败标记时，才会使用代理。
             </template>
             使用代理时，你的 API Key、模型 ID 和挑战提示词将发送到
             {{ proxyBaseURL }}，再由该服务器请求服务商。
-            授权会在此浏览器记住，后续单模型测试直接使用代理，批量测试仍优先直连，不再询问；可在测试结束后撤销授权。
+            <template v-if="pendingTest?.juice"
+              >授权会在此浏览器记住，后续 Juice
+              检测（含批量）直接使用已授权代理；可在测试结束后撤销授权。</template
+            >
+            <template v-else
+              >授权会在此浏览器记住，后续单模型测试直接使用代理，批量测试仍优先直连，不再询问；可在测试结束后撤销授权。</template
+            >
             请仅在信任代理运营方时继续。
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -443,7 +566,11 @@ async function executeTests(
           ><AlertDialogCancel @click="declineProxy"
             >仅本次直连</AlertDialogCancel
           ><AlertDialogAction @click="consentProxy">{{
-            pendingTest?.batch ? "同意并允许代理回退" : "同意并通过代理测试"
+            pendingTest?.juice
+              ? "同意并通过代理检测"
+              : pendingTest?.batch
+                ? "同意并允许代理回退"
+                : "同意并通过代理测试"
           }}</AlertDialogAction></AlertDialogFooter
         >
       </AlertDialogContent>
@@ -460,6 +587,7 @@ async function executeTests(
       :initial-channel-id="editingChannelId"
       :disabled="!!editing && locked(editing.id)"
       @save="save"
+      @remove="requestDelete"
     />
     <AlertDialog v-model:open="deleteOpen">
       <AlertDialogContent>

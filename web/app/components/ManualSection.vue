@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 
 const { bank, modelCount, fingerprintCount, load: loadBank } = useBank();
 
+const bankDialogOpen = ref(false);
 const challenges = ref<Challenge[]>([]);
 const outputs = ref<string[]>([]);
 const analyzing = ref(false);
@@ -118,9 +119,15 @@ watch(
       <div class="-mt-1.5 flex shrink-0 items-center justify-between px-1">
         <div class="flex items-baseline gap-2">
           <h1 class="text-sm font-semibold tracking-tight">数值挑战</h1>
-          <span v-if="bank" class="tnum text-xs text-muted-foreground">
+          <button
+            v-if="bank"
+            type="button"
+            class="tnum cursor-pointer rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            title="查看当前指纹库收录的模型"
+            @click="bankDialogOpen = true"
+          >
             指纹库 {{ modelCount }} 模型 · {{ fingerprintCount }} 条
-          </span>
+          </button>
           <span v-else class="text-xs text-muted-foreground"
             >指纹库加载中…</span
           >
@@ -130,6 +137,8 @@ watch(
           换一组
         </Button>
       </div>
+
+      <BankFingerprintDialog v-model:open="bankDialogOpen" />
 
       <div
         class="flex min-h-0 flex-1 flex-col gap-3 rounded-2xl lg:grid lg:grid-cols-[61.8fr_38.2fr] lg:grid-rows-[minmax(0,1fr)] lg:gap-6"
@@ -144,7 +153,7 @@ watch(
               <!-- hover 浮现的复制按钮 -->
               <Button
                 type="button"
-                class="absolute right-3 top-3 z-10 inline-flex items-center gap-2 border opacity-0 bg-white text-gray-800 hover:bg-gray-50 rounded group-hover:opacity-100 transition-opacity"
+                class="absolute right-3 top-3 z-10 inline-flex items-center gap-2 border opacity-0 bg-white text-gray-800 hover:bg-gray-50 rounded-sm group-hover:opacity-100 transition-opacity"
                 @click="copyPrompt(challenge.prompt)"
               >
                 <Copy class="size-3.5" />

@@ -236,18 +236,20 @@ def build_bank(rows: list[dict], fallback_calibration: dict | None = None) -> di
         pooled = [sum(row["counts"][index] for row in selected) for index in range(DIMENSION)]
         family_id = selected[0].get("family_id")
         family_name = selected[0].get("family_name")
-        model_entries.append(
-            {
-                "id": model_id,
-                "display_name": model_id,
-                "family": family_id,
-                "family_name": family_name,
-                "response_count": len(selected),
-                "valid_number_count": sum(len(row["numbers"]) for row in selected),
-                "conditions": dict(Counter(row["condition_id"] for row in selected)),
-                "counts": pooled,
-            }
-        )
+        entry = {
+            "id": model_id,
+            "display_name": model_id,
+            "family": family_id,
+            "family_name": family_name,
+            "response_count": len(selected),
+            "valid_number_count": sum(len(row["numbers"]) for row in selected),
+            "conditions": dict(Counter(row["condition_id"] for row in selected)),
+            "counts": pooled,
+        }
+        # 未发布（灰度）型号：由参考行携带标记，随指纹库传播到各客户端
+        if any(row.get("unreleased") for row in selected):
+            entry["unreleased"] = True
+        model_entries.append(entry)
 
     robust = fit_robust_artifacts(rows, model_ids)
     calibration = {}

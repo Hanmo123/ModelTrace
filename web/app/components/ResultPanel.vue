@@ -6,7 +6,12 @@ import { familyTone } from '@/lib/family'
 import { percent } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-defineProps<{ result: AnalysisResult }>()
+const props = defineProps<{ result: AnalysisResult }>()
+
+// 归因结果命中未发布（灰度）型号时给出额外提示
+const predictionUnreleased = computed(
+  () => props.result.results.find((item) => item.model === props.result.prediction)?.unreleased,
+)
 
 const diagnosisClass = (accepted: boolean) =>
   accepted
@@ -44,6 +49,13 @@ const diagnosisClass = (accepted: boolean) =>
       <div class="mt-4 flex flex-wrap gap-1.5">
         <Badge variant="outline" :class="cn('font-normal', familyTone(result.family_prediction).chip)">
           {{ result.family_prediction_name }} 家族 · {{ percent(result.family_probability) }}
+        </Badge>
+        <Badge
+          v-if="predictionUnreleased"
+          variant="outline"
+          class="border-amber-500/30 bg-amber-500/10 font-normal text-amber-700 dark:text-amber-400"
+        >
+          未发布型号 · 灰度指纹可能不稳定
         </Badge>
         <Badge
           v-for="item in result.diagnostics"

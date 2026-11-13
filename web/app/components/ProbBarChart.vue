@@ -41,7 +41,7 @@ const labeled = (item: ModelResult, index: number) => index === 0 || item.probab
             v-for="(item, index) in top"
             :key="item.model"
             class="group relative flex h-full min-w-0 flex-1 flex-col justify-end"
-            :title="`${item.display_name} · ${percent(item.probability)}`"
+            :title="`${item.display_name}${item.unreleased ? '（未发布）' : ''} · ${percent(item.probability)}`"
           >
             <span
               v-if="labeled(item, index)"

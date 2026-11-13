@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["../web/app/*"],
+      "ai": ["./node_modules/ai"],
+      "@ai-sdk/openai": ["./node_modules/@ai-sdk/openai"],
+      "vue": ["./node_modules/vue"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

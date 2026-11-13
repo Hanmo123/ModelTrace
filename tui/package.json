@@ -1,0 +1,32 @@
+{
+  "name": "modeltrace-tui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node dist/main.mjs",
+    "dev": "npm run build && npm start",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "2.0.130",
+    "ai": "5.0.266",
+    "@vue-tui/runtime": "0.3.0",
+    "vue": "3.5.43",
+    "strip-ansi": "7.1.2"
+  },
+  "overrides": {
+    "undici": "6.28.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "@vue-tui/testing": "0.3.0",
+    "esbuild": "0.28.2",
+    "typescript": "^5.8.3"
+  }
+}

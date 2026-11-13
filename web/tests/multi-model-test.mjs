@@ -313,31 +313,25 @@ try {
     ),
     "Every card button needs a real tooltip, not a delayed native title",
   );
-  for (const label of [
-    "测试 Multi Provider",
-    "测试 Multi Provider · 默认渠道 · alpha",
-  ]) {
-    assert(
-      await page.$eval(
-        `button[aria-label="${label}"]`,
-        (button) =>
-          button.classList.contains("bg-primary") && !button.textContent.trim(),
-      ),
-    );
-  }
+  assert(
+    await page.$eval(
+      'button[aria-label="测试 Multi Provider"]',
+      (button) =>
+        button.classList.contains("bg-primary") && !button.textContent.trim(),
+    ),
+  );
   await tooltip("选择服务商 Multi Provider", "查看 Multi Provider");
   await tooltip("测试 Multi Provider", "测试此服务商的全部模型");
   await tooltip("编辑 Multi Provider", "编辑服务商连接和模型", true);
-  await tooltip("删除 Multi Provider", "删除服务商及其模型");
   await tooltip("选择 Multi Provider · 默认渠道 · alpha", "alpha · 未测试");
-  await tooltip("测试 Multi Provider · 默认渠道 · alpha", "测试 alpha");
   assert.equal(
     calls.length,
     0,
     "Hovering or focusing actions must never start a test",
   );
 
-  await labelled("测试 Multi Provider · 默认渠道 · alpha");
+  await select("Multi Provider", "alpha");
+  await click("开始测试");
   await waitIdle();
   assert.equal(calls.length, 3);
   assert(
@@ -352,7 +346,7 @@ try {
   await select("Multi Provider", "beta");
   assert.match(await info(), /beta/);
   assert.equal(await page.$('[aria-label="归因结果"]'), null);
-  await labelled("测试 Multi Provider · 默认渠道 · beta");
+  await click("开始测试");
   await waitIdle();
   assert(
     calls.some(
@@ -402,7 +396,6 @@ try {
       .textContent.includes("排队中"),
   );
   assert(await page.$('button[aria-label="编辑 Multi Provider"][disabled]'));
-  assert(await page.$('button[aria-label="删除 Multi Provider"][disabled]'));
   await tooltip("编辑 Multi Provider", "测试期间不能编辑");
   await waitIdle();
   assert.equal(peak, 2);
@@ -540,7 +533,8 @@ try {
     });
   await click("取消", "[role=dialog] button");
   await closeDialog();
-  await labelled("删除 Other Provider");
+  await labelled("编辑 Other Provider");
+  await click("删除服务商", "[role=dialog] button");
   await click("删除", "[role=alertdialog] button");
   assert.equal((await saved()).presets.length, 1);
   assert.equal((await saved()).presets[0].channels[0].models.length, 4);
@@ -607,7 +601,8 @@ try {
     ),
   );
   let startCalls = calls.length;
-  await labelled("测试 Channels · Premium · shared-model");
+  await labelled("选择 Channels · Premium · shared-model");
+  await click("开始测试");
   await waitIdle();
   assert.equal(calls.length - startCalls, 3);
   assert(
@@ -652,7 +647,8 @@ try {
   await closeDialog();
   assert.match(await cardText("Budget Plus"), /未测试/);
   assert.match(await cardText("Premium"), /已完成/);
-  await labelled("测试 Channels · Budget Plus · shared-model");
+  await labelled("选择 Channels · Budget Plus · shared-model");
+  await click("开始测试");
   await waitIdle();
   assert.match(await cardText("Budget Plus"), /已完成/);
 

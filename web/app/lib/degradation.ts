@@ -9,21 +9,45 @@ export function classifyDegradation(text: string): DegradationVerdict {
     .toLowerCase()
     .replace(/[‘’]/g, "'")
     .replace(/\s+/g, " ");
-  return ["can't", "original number", "starting number", "assistant guidelines"]
-    .some((phrase) => normalized.includes(phrase))
+  return [
+    "can't",
+    "original number",
+    "starting number",
+    "assistant guidelines",
+  ].some((phrase) => normalized.includes(phrase))
     ? "normal"
     : "degraded";
 }
 
 export function createDegradationUnlock() {
   const sequence = [
-    "arrowup", "arrowup", "arrowdown", "arrowdown",
-    "arrowleft", "arrowright", "arrowleft", "arrowright",
-    "b", "a",
+    "arrowup",
+    "arrowup",
+    "arrowdown",
+    "arrowdown",
+    "arrowleft",
+    "arrowright",
+    "arrowleft",
+    "arrowright",
+    "b",
+    "a",
   ];
   let keys: string[] = [];
   return {
-    reset() { keys = []; },
+    reset() {
+      keys = [];
+    },
+    get pendingLength() {
+      for (
+        let length = Math.min(keys.length, sequence.length - 1);
+        length > 0;
+        length--
+      ) {
+        if (keys.slice(-length).every((key, index) => key === sequence[index]))
+          return length;
+      }
+      return 0;
+    },
     push(key: string): boolean {
       const normalized = key.toLowerCase();
       if (!sequence.includes(normalized)) {
@@ -31,7 +55,10 @@ export function createDegradationUnlock() {
         return false;
       }
       keys = [...keys, normalized].slice(-sequence.length);
-      if (keys.length !== sequence.length || !sequence.every((value, index) => value === keys[index]))
+      if (
+        keys.length !== sequence.length ||
+        !sequence.every((value, index) => value === keys[index])
+      )
         return false;
       keys = [];
       return true;

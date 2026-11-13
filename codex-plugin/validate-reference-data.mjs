@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const rowsByFamily = Object.fromEntries(await Promise.all(['gpt', 'claude', 'deepseek', 'kimi'].map(async (family) => {
+const rowsByFamily = Object.fromEntries(await Promise.all(['gpt', 'claude', 'deepseek', 'kimi', 'gemini'].map(async (family) => {
   const referencePath = path.join(repository, 'data', `${family}_reference.jsonl`);
   const rows = (await readFile(referencePath, 'utf8'))
     .split(/\r?\n/u)
@@ -20,10 +20,21 @@ const rowsByFamily = Object.fromEntries(await Promise.all(['gpt', 'claude', 'dee
 const boundedModels = [
   { id: 'gpt-6-sol', family: 'gpt', provider: 'codex', reasoningEffort: 'low', cliVersion: '0.155.1' },
   { id: 'gpt-6-luna', family: 'gpt', provider: 'codex', reasoningEffort: 'low', cliVersion: '0.155.1' },
+  { id: 'gpt-6.1-sol', family: 'gpt', provider: 'api', apiModel: 'gpt-6.1-sol', responseModel: 'gpt-6.1-sol', cleanRawNumbers: true, redactedSource: true },
+  { id: 'gpt-6.1-terra', family: 'gpt', provider: 'api', apiModel: 'gpt-6.1-terra', responseModel: 'gpt-6.1-terra', cleanRawNumbers: true, redactedSource: true },
   { id: 'claude-opus-5-5', family: 'claude', provider: 'oaipro', responseModel: 'claude-opus-5-5', cleanRawNumbers: true },
+  { id: 'claude-haiku-5-5', family: 'claude', provider: 'oaipro', responseModel: 'claude-haiku-5-5', cleanRawNumbers: true },
+  { id: 'claude-fable-5', family: 'claude', provider: 'api', apiModel: 'claude-fable-5', responseModel: 'claude-fable-5', cleanRawNumbers: true, redactedSource: true },
+  { id: 'claude-fable-5-1', family: 'claude', provider: 'api', apiModel: 'claude-fable-5-1', responseModel: 'claude-fable-5-1', cleanRawNumbers: true, redactedSource: true },
+  { id: 'claude-fable-5-2', family: 'claude', provider: 'api', apiModel: 'claude-fable-5-2', responseModel: 'claude-fable-5-2', cleanRawNumbers: true, redactedSource: true },
   { id: 'deepseek-v4.1-flash', family: 'deepseek', provider: 'api', apiModel: 'deepseek-v4.1-flash::only=DeepSeek,nofallback', cleanRawNumbers: true, redactedSource: true },
   { id: 'deepseek-v4.1-flash-1017', family: 'deepseek', provider: 'api', apiModel: 'deepseek-flash', responseModel: 'deepseek-flash', cleanRawNumbers: true, redactedSource: true },
   { id: 'kimi-k3', family: 'kimi', provider: 'api', apiModel: 'kimi-k3::only=Moonshot AI,nofallback', cleanRawNumbers: true, redactedSource: true },
+  { id: 'gemini-3.8-flash-high', family: 'gemini', provider: 'api', apiModel: 'gemini-3.8-flash-high', responseModel: 'gemini-3.8-flash-high', cleanRawNumbers: true, redactedSource: true },
+  { id: 'gemini-4-hydrogen', family: 'gemini', provider: 'api', apiModel: 'gemini-4-hydrogen', responseModel: 'gemini-4-hydrogen', cleanRawNumbers: true, redactedSource: true },
+  // xcm 原生响应有时省略 modelVersion，因此 argon/carbon 不强制 response_model。
+  { id: 'gemini-4-argon', family: 'gemini', provider: 'api', apiModel: 'gemini-4-argon', cleanRawNumbers: true, redactedSource: true },
+  { id: 'gemini-4-carbon', family: 'gemini', provider: 'api', apiModel: 'gemini-4-carbon', cleanRawNumbers: true, redactedSource: true },
 ];
 
 function parseNumbers(text) {

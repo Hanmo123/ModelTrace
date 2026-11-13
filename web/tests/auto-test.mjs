@@ -349,7 +349,9 @@ try {
     numbers,
   );
 
-  await page.click('button[aria-label="删除 Bad key"]');
+  await page.click('button[aria-label="编辑 Bad key"]');
+  await page.waitForSelector("[role=dialog]");
+  await clickText("删除服务商", "[role=dialog] button");
   await page.waitForSelector("[role=alertdialog]");
   await clickText("删除", "[role=alertdialog] button");
   await page.waitForFunction(

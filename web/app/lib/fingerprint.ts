@@ -12,6 +12,7 @@ export interface BankModel {
   family_name?: string
   response_count: number
   counts: number[]
+  unreleased?: boolean
 }
 
 export interface RobustArtifact {
@@ -50,6 +51,7 @@ export interface ModelResult {
   family: string
   family_name: string
   conditional_probability: number
+  unreleased?: boolean
 }
 
 export interface OutputDiagnostic {
@@ -283,6 +285,8 @@ export function analyzeGlobalOutputs(outputs: AnalyzeInput[], bank: UnifiedBank)
       family: model.family || 'models',
       family_name: familyNames[model.family || 'models']!,
       conditional_probability: 0,
+      // 仅未发布型号携带标记，保持与浏览器核心输出逐字段一致
+      ...(model.unreleased ? { unreleased: true } : {}),
     }))
     .sort((left, right) => right.probability - left.probability)
   const familyProbabilities = Object.fromEntries(

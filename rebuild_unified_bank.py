@@ -13,6 +13,7 @@ SOURCES = {
     "claude": ("Claude", PROJECT / "data" / "claude_reference.jsonl"),
     "deepseek": ("DeepSeek", PROJECT / "data" / "deepseek_reference.jsonl"),
     "kimi": ("Kimi", PROJECT / "data" / "kimi_reference.jsonl"),
+    "gemini": ("Gemini", PROJECT / "data" / "gemini_reference.jsonl"),
 }
 
 

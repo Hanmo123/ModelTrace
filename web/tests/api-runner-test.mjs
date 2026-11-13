@@ -594,6 +594,43 @@ for (const [text, verdict] of [
   diagnostic.clearRun(preset.id);
   assert.deepEqual(diagnostic.degradationRuns.value, {});
 }
+reset([]);
+runnerScenario.noBank = true;
+runnerScenario.text = "assistant guidelines";
+const diagnosticBatch = useApiTest();
+const diagnosticTargets = Array.from({ length: 5 }, (_, i) => ({
+  ...preset,
+  id: `juice-${i}`,
+  model: `juice-model-${i}`,
+}));
+const batchPromise = diagnosticBatch.runDegradationBatch(
+  [...diagnosticTargets, diagnosticTargets[0]],
+  proxyURL,
+);
+assert.equal(diagnosticBatch.batchRunning.value, true);
+assert.deepEqual(
+  await diagnosticBatch.runDegradationBatch(diagnosticTargets, proxyURL),
+  [],
+);
+diagnosticTargets[4].model = "mutated-after-enqueue";
+const batchVerdicts = await batchPromise;
+assert.equal(runnerScenario.calls.length, 5);
+assert.equal(runnerScenario.peak, 2);
+assert.equal(runnerScenario.analyzed, 0);
+assert(batchVerdicts.every((state) => state.verdict === "normal"));
+assert(
+  runnerScenario.calls.every(
+    (call) =>
+      call.prompt === question &&
+      call.maxRetries === 0 &&
+      call.config.baseURL === proxyURL,
+  ),
+);
+assert.equal(runnerScenario.calls[4].id, "juice-model-4");
+assert.deepEqual(diagnosticBatch.runStates.value, {});
+assert.equal(diagnosticBatch.batchRunning.value, false);
+assert.deepEqual(diagnosticBatch.queuedIds.value, []);
+
 const diagnosticFailure = reset([]);
 runnerScenario.failure = () =>
   Object.assign(

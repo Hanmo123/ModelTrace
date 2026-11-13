@@ -16,10 +16,20 @@ const copies = await Promise.all(paths.map(path => readFile(new URL(path, root))
 const bank = JSON.parse(copies[0]);
 const provenance = JSON.parse(await readFile(new URL("codex-plugin/modeltrace-guard/assets/provenance.json", root), "utf8"));
 const enrolledModels = await Promise.all([
+  { id: "gpt-6.1-sol", family: "gpt" },
+  { id: "gpt-6.1-terra", family: "gpt" },
   { id: "claude-sonnet-5-5", family: "claude" },
+  { id: "claude-haiku-5-5", family: "claude" },
+  { id: "claude-fable-5", family: "claude" },
+  { id: "claude-fable-5-1", family: "claude" },
+  { id: "claude-fable-5-2", family: "claude" },
   { id: "deepseek-v4.1-flash", family: "deepseek" },
   { id: "deepseek-v4.1-flash-1017", family: "deepseek" },
   { id: "kimi-k3", family: "kimi" },
+  { id: "gemini-3.8-flash-high", family: "gemini" },
+  { id: "gemini-4-hydrogen", family: "gemini" },
+  { id: "gemini-4-argon", family: "gemini" },
+  { id: "gemini-4-carbon", family: "gemini" },
 ].map(async model => ({
   ...model,
   references: (await readFile(new URL(`data/${model.family}_reference.jsonl`, root), "utf8"))
