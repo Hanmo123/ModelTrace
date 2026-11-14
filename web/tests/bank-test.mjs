@@ -19,6 +19,7 @@ const enrolledModels = await Promise.all([
   { id: "gpt-6.1-sol", family: "gpt" },
   { id: "gpt-6.1-terra", family: "gpt" },
   { id: "gpt-6.2-sol", family: "gpt", unreleased: true },
+  { id: "gpt-6.2-astra", family: "gpt", unreleased: true },
   { id: "claude-sonnet-5-5", family: "claude" },
   { id: "claude-haiku-5-5", family: "claude" },
   { id: "claude-fable-5", family: "claude" },

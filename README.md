@@ -242,7 +242,7 @@ MODELTRACE_PYTHON=.venv/bin/python node web/scripts/benchmark-bank-quantization.
 
 `MODELTRACE_BANK_ENCODING` 支持 `float32`（默认）、`float64`、`int16`、`int8-env`、`int8`、`int4`。整数量化版保留 Float32 均值与标准差，其余向量按每条向量的独立缩放因子编码；`int8-env` 只把逐环境中心向量降为 Int8，其他中心与投影基保留 Int16。频次不量化，Float32 与量化版在全部能装下时用 `Uint8`，否则用 `Uint16`。这些选项仅改变 Nuxt 构建产物，评分器仍用 JavaScript `Number` 运算，不发模型请求。
 
-35 个模型的离线结果（体积含清单，不计 HTTP 压缩）：
+以收录 35 个模型时的指纹库为基准（体积含清单，不计 HTTP 压缩）：
 
 | 格式 | 字节数 | 留出首选改变 | 留出前三顺序改变 | 99% 判定翻转（留出 / 回放） |
 | --- | ---: | ---: | ---: | ---: |
@@ -257,7 +257,7 @@ MODELTRACE_PYTHON=.venv/bin/python node web/scripts/benchmark-bank-quantization.
 
 ### 已收录型号
 
-项目中现有指纹库共包含六个模型家族、35 个模型：
+项目中现有指纹库共包含六个模型家族、36 个模型：
 
 ```
 gpt-5.4
@@ -270,6 +270,7 @@ gpt-6-sol
 gpt-6-luna
 gpt-6.1-sol
 gpt-6.2-sol
+gpt-6.2-astra
 gpt-6.1-terra
 claude-fable-5
 claude-fable-5-1
@@ -306,6 +307,8 @@ glm-5.3-flash
 `claude-fable-5` 和 `claude-fable-5-1` 各通过两个兼容 OpenAI 的 API 渠道分阶段采集（19 + 17 条），`claude-fable-5-2` 通过单一兼容渠道采集；均使用服务商默认采样参数，各覆盖 12 种环境下的 36 条有效回答，公开数据已移除私有接入地址和渠道标识。
 
 `gpt-6.2-sol` 是尚未正式发布的灰度型号；采集时请求 ID 为 `gpt-6.1-sol`，响应回显也为该 ID，候选标签按已确认的灰度关系记为 `gpt-6.2-sol`，并在客户端标记为未发布。灰度期间指纹可能变化。
+
+`gpt-6.2-astra` 按同名 API 请求 ID 通过兼容 OpenAI Responses API 采集，使用服务商默认采样参数，覆盖 12 种环境的 36 条有效回答，客户端标记为未发布。候选标签表示被采集的请求路由，接口回显和指纹匹配均不能独立证实后端实际版本；公开数据已移除私有接入地址和渠道标识。
 
 `gpt-6.1-sol` 和 `gpt-6.1-terra` 通过兼容 OpenAI 的 API 采集，使用服务商默认采样参数，各收集 12 种环境下的 36 条有效回答，公开数据已移除私有接入地址和渠道标识。
 

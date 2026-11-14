@@ -23,6 +23,7 @@ const boundedModels = [
   { id: 'gpt-6.1-sol', family: 'gpt', provider: 'api', apiModel: 'gpt-6.1-sol', responseModel: 'gpt-6.1-sol', cleanRawNumbers: true, redactedSource: true },
   { id: 'gpt-6.1-terra', family: 'gpt', provider: 'api', apiModel: 'gpt-6.1-terra', responseModel: 'gpt-6.1-terra', cleanRawNumbers: true, redactedSource: true },
   { id: 'gpt-6.2-sol', family: 'gpt', provider: 'api', apiModel: 'gpt-6.1-sol', responseModel: 'gpt-6.1-sol', cleanRawNumbers: true, redactedSource: true, unreleased: true },
+  { id: 'gpt-6.2-astra', family: 'gpt', provider: 'api', apiModel: 'gpt-6.2-astra', apiProtocol: 'responses', cleanRawNumbers: true, redactedSource: true, unreleased: true },
   { id: 'claude-opus-5-5', family: 'claude', provider: 'oaipro', responseModel: 'claude-opus-5-5', cleanRawNumbers: true },
   { id: 'claude-haiku-5-5', family: 'claude', provider: 'oaipro', responseModel: 'claude-haiku-5-5', cleanRawNumbers: true },
   { id: 'claude-fable-5', family: 'claude', provider: 'api', apiModel: 'claude-fable-5', responseModel: 'claude-fable-5', cleanRawNumbers: true, redactedSource: true },
@@ -78,6 +79,7 @@ for (const spec of boundedModels) {
     if (spec.cliVersion) assert.equal(row.cli_version, spec.cliVersion, `${row.row_id} CLI version changed`);
     if (spec.responseModel) assert.equal(row.response_model, spec.responseModel, `${row.row_id} response model changed`);
     if (spec.apiModel) assert.equal(row.api_model, spec.apiModel, `${row.row_id} request model changed`);
+    if (spec.apiProtocol) assert.equal(row.api_protocol, spec.apiProtocol, `${row.row_id} API protocol changed`);
     if (spec.redactedSource) {
       assert.equal(row.api_base_url, null, `${row.row_id} contains a private endpoint`);
       assert.equal(row.source_redacted, true, `${row.row_id} source is not marked as redacted`);
