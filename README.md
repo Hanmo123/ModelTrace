@@ -257,7 +257,7 @@ MODELTRACE_PYTHON=.venv/bin/python node web/scripts/benchmark-bank-quantization.
 
 ### 已收录型号
 
-项目中现有指纹库共包含六个模型家族、36 个模型：
+项目中现有指纹库共包含六个模型家族、37 个模型：
 
 ```
 gpt-5.4
@@ -294,6 +294,7 @@ gemini-3.8-flash-high
 gemini-4-argon
 gemini-4-carbon
 gemini-4-hydrogen
+gemini-4-neon
 glm-5.3
 glm-5.3-flash
 ```
@@ -301,6 +302,8 @@ glm-5.3-flash
 早期 GPT 采集自官方订阅 Codex，早期 Claude 采集自 [OAIPro](https://api.oaipro.com/)；下列型号另经兼容 OpenAI 的 API 采集。
 
 `gemini-3.8-flash-high` 通过兼容 OpenAI 的 API 采集，`gemini-4-hydrogen` 通过 Gemini 原生 `generateContent` API 采集；均使用服务商默认采样参数，各收集 12 种环境下的 36 条有效回答，公开数据已移除私有接入地址和渠道标识。
+
+`gemini-4-neon` 通过 Google 官方 Antigravity CLI 1.5.12（`agy`）采集，实际选择 ID 为 `gemini-4-neon-high`，沿用 CLI 默认的 High 思考档位及默认采样参数。共保存 12 种环境的 36 条有效回答，每题使用独立会话；只接收单轮、无工具调用的完整最终正文。题库中的 system 前缀原样放入工作区 `GEMINI.md` 规则，记录为 `system_prompt_transport: agy-workspace-rule`，**不是原生 API system 消息**。CLI 自带系统提示词会影响指纹；这些样本代表 agy High 场景，不能据此保证 AI Studio 或其他档位的归因效果。原始回答与原精度指纹均保留，公开数据不包含 OAuth 凭据或代理账号。
 
 `gemini-4-argon` 和 `gemini-4-carbon` 通过 Gemini 原生 `generateContent` 兼容接口采集；仅读取协议明确标记为非 `thought` 的最终正文 part，正文保持原样。两者均使用默认采样参数，各收集 12 种环境下的 36 条有效回答，公开数据已移除私有接入地址和渠道标识。
 

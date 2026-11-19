@@ -37,6 +37,7 @@ const boundedModels = [
   // xcm 原生响应有时省略 modelVersion，因此 argon/carbon 不强制 response_model。
   { id: 'gemini-4-argon', family: 'gemini', provider: 'api', apiModel: 'gemini-4-argon', cleanRawNumbers: true, redactedSource: true },
   { id: 'gemini-4-carbon', family: 'gemini', provider: 'api', apiModel: 'gemini-4-carbon', cleanRawNumbers: true, redactedSource: true },
+  { id: 'gemini-4-neon', family: 'gemini', provider: 'api', apiModel: 'gemini-4-neon-high', responseModel: 'gemini-4-neon-high', apiProtocol: 'antigravity-cli', reasoningEffort: 'high', cliVersion: '1.5.12', agyHarness: true, cleanRawNumbers: true, redactedSource: true },
   { id: 'glm-5.3', family: 'glm', provider: 'api', apiModel: 'GLM-5.3::only=智谱,nofallback', responseModel: 'GLM-5.3::only=智谱,nofallback', cleanRawNumbers: true, redactedSource: true },
   { id: 'glm-5.3-flash', family: 'glm', provider: 'api', apiModel: 'GLM-5.3-Flash::only=智谱,nofallback', responseModel: 'GLM-5.3-Flash::only=智谱,nofallback', cleanRawNumbers: true, redactedSource: true },
   { id: 'kimi-k3.1-pro', family: 'kimi', provider: 'api', apiModel: 'Kimi-K3.1-Pro::only=Moonshot AI,nofallback', responseModel: 'Kimi-K3.1-Pro::only=Moonshot AI,nofallback', cleanRawNumbers: true, redactedSource: true },
@@ -80,6 +81,13 @@ for (const spec of boundedModels) {
     if (spec.responseModel) assert.equal(row.response_model, spec.responseModel, `${row.row_id} response model changed`);
     if (spec.apiModel) assert.equal(row.api_model, spec.apiModel, `${row.row_id} request model changed`);
     if (spec.apiProtocol) assert.equal(row.api_protocol, spec.apiProtocol, `${row.row_id} API protocol changed`);
+    if (spec.agyHarness) {
+      assert.equal(row.tool_calls, 0, `${row.row_id} used tools`);
+      assert.equal(row.finish_reason, 'stop', `${row.row_id} was not complete`);
+      assert.equal(row.harness_system_prompt, true, `${row.row_id} has no harness disclosure`);
+      assert.equal(row.native_system_message, false, `${row.row_id} incorrectly claims native system transport`);
+      assert.equal(row.system_prompt_transport, row.system_prompt ? 'agy-workspace-rule' : null, `${row.row_id} system prefix transport changed`);
+    }
     if (spec.redactedSource) {
       assert.equal(row.api_base_url, null, `${row.row_id} contains a private endpoint`);
       assert.equal(row.source_redacted, true, `${row.row_id} source is not marked as redacted`);

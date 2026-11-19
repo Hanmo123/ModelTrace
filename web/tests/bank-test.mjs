@@ -32,6 +32,7 @@ const enrolledModels = await Promise.all([
   { id: "gemini-4-hydrogen", family: "gemini" },
   { id: "gemini-4-argon", family: "gemini" },
   { id: "gemini-4-carbon", family: "gemini" },
+  { id: "gemini-4-neon", family: "gemini" },
   { id: "glm-5.3", family: "glm" },
   { id: "glm-5.3-flash", family: "glm" },
   { id: "kimi-k3.1-pro", family: "kimi" },
