@@ -47,12 +47,17 @@ const output = await build({
             return {probability: s.probabilities[Math.min(s.analyzed++, s.probabilities.length - 1)]};
           }`,
         };
-        build.onResolve({ filter: /^@\/lib\/providers$/ }, () => ({
-          path: resolve("app/lib/providers.ts"),
-        }));
         build.onResolve(
           { filter: /^(ai|@ai-sdk\/openai|@\/lib\/(challenge|fingerprint))$/ },
           (args) => ({ path: args.path, namespace: "fixture" }),
+        );
+        // Standalone esbuild does not know Nuxt's @ alias. Keep fixtures first,
+        // then resolve all remaining app imports (including transitive ones).
+        build.onResolve({ filter: /^@\// }, (args) =>
+          build.resolve(resolve("app", args.path.slice(2)), {
+            kind: args.kind,
+            resolveDir: args.resolveDir,
+          }),
         );
         build.onLoad({ filter: /.*/, namespace: "fixture" }, (args) => ({
           contents: modules[args.path],
@@ -436,6 +441,10 @@ const provider = store.addPreset({
     },
   ],
 });
+assert.match(
+  provider.id,
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+);
 const originalChannel = provider.channels[0];
 const other = store.addPreset({
   ...provider,
@@ -444,6 +453,7 @@ const other = store.addPreset({
     { ...originalChannel, models: [{ ...originalChannel.models[0] }] },
   ],
 });
+assert.notEqual(other.id, provider.id);
 const originalTargets = providerTargets(provider);
 [...originalTargets, ...providerTargets(other)].forEach(
   routing.markDirectFailure,
