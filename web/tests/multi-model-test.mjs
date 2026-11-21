@@ -147,6 +147,8 @@ try {
   }, api);
   await page.goto(origin, { waitUntil: "networkidle0" });
   async function click(text, selector = "button") {
+    // 页头按钮在详情弹窗之外，先关掉弹窗。
+    if (["添加服务商", "一键测全部"].includes(text)) await closeDetail();
     await delay(150);
     const node = await page.evaluateHandle(
       (text, selector) =>
@@ -162,6 +164,7 @@ try {
     await node.asElement().click();
     await node.dispose();
     await delay(250);
+    if (text === "添加服务商") await page.waitForSelector("#preset-name");
   }
   const fill = (selector, value) =>
     page.$eval(
@@ -172,7 +175,42 @@ try {
       },
       value,
     );
+  // 检测结果只在服务商详情弹窗里；卡片上的操作需先关掉弹窗。
+  const detailOf = () =>
+    page.evaluate(
+      () =>
+        document
+          .querySelector('[aria-label="服务商测试详情"]')
+          ?.closest("[role=dialog]")
+          ?.querySelector("h2")
+          ?.textContent.trim() ?? null,
+    );
+  async function closeDetail() {
+    if ((await detailOf()) === null) return;
+    await page.click("[role=dialog] > button:has(> .sr-only)");
+    // 等遮罩的退出动画结束、body 恢复指针事件后再点页面上的按钮。
+    await page.waitForFunction(
+      () =>
+        !document.querySelector("[role=dialog]") &&
+        !document.querySelector('[data-state="closed"].fixed.inset-0') &&
+        document.body.style.pointerEvents !== "none",
+    );
+    await delay(400);
+  }
+  async function openDetail(name) {
+    if ((await detailOf()) === name) return;
+    await closeDetail();
+    await page.click(`button[aria-label="查看服务商 ${name}"]`);
+    await page.waitForSelector('[aria-label="服务商测试详情"]');
+    await delay(250);
+  }
   const labelled = async (label) => {
+    // 模型和渠道操作在详情弹窗里，服务商卡片上的操作在弹窗外。
+    const inside =
+      /^选择 (.+?) · .+ · .+$/.exec(label) ??
+      /^(?:测试渠道|编辑渠道) (.+?) · /.exec(label);
+    if (inside) await openDetail(inside[1]);
+    else if (/^(编辑|测试|查看服务商) /.test(label)) await closeDetail();
     await page.click(`button[aria-label="${label}"]`);
     await delay(250);
   };
@@ -192,8 +230,12 @@ try {
       { timeout: 30000 },
     );
   async function tooltip(label, expected, keyboard = false) {
+    // Escape 会顺带关掉详情弹窗，弹窗打开时只靠移开指针收起提示。
+    const dismiss = async () => {
+      if (!(await page.$("[role=dialog]"))) await page.keyboard.press("Escape");
+    };
     await page.mouse.move(0, 0);
-    await page.keyboard.press("Escape");
+    await dismiss();
     const handle = await page.$(`button[aria-label="${label}"]`);
     assert(handle, `Missing tooltip target: ${label}`);
     if (keyboard) await handle.focus();
@@ -225,18 +267,20 @@ try {
       ),
       `Immediate tooltip missing: ${label}`,
     );
-    await page.keyboard.press("Escape");
+    await dismiss();
     await page.evaluate(() => document.activeElement?.blur());
     await page.mouse.move(0, 0);
     await handle.dispose();
   }
   const select = (name, model) =>
     labelled(`选择 ${name} · 默认渠道 · ${model}`);
-  const rowText = (name, model) =>
-    page.$eval(
+  const rowText = async (name, model) => {
+    await openDetail(name);
+    return page.$eval(
       `button[aria-label="选择 ${name} · 默认渠道 · ${model}"]`,
       (element) => element.closest("[data-model-id]").textContent,
     );
+  };
   const info = () =>
     page.$eval('[aria-label="服务商信息"]', (element) => element.textContent);
 
@@ -278,6 +322,7 @@ try {
   const betaId = main.models[1].id;
   assert.equal(main.models[1].apiType, "chat");
 
+  await openDetail("Multi Provider");
   const layout = await page.$$eval(
     '[aria-label="Multi Provider · 默认渠道 的模型"] > [data-model-id]',
     (cards) =>
@@ -293,12 +338,14 @@ try {
     "Multiple model cards must fit in one row",
   );
   assert(layout[1].x > layout[0].x);
+  await tooltip("选择 Multi Provider · 默认渠道 · alpha", "alpha · 未测试");
+  await closeDetail();
   assert(
     await page.$eval(
       'article[data-provider-id="legacy-provider"]',
       (card) =>
         !card.textContent.includes("管理模型") &&
-        !/\d+ 个模型|API\s*Key|sk-shared/i.test(card.textContent),
+        !/\d+ 个模型|API\s*Key|sk-shared|%/i.test(card.textContent),
     ),
   );
   assert(
@@ -317,13 +364,13 @@ try {
     await page.$eval(
       'button[aria-label="测试 Multi Provider"]',
       (button) =>
-        button.classList.contains("bg-primary") && !button.textContent.trim(),
+        button.classList.contains("bg-primary") &&
+        button.textContent.trim() === "测试",
     ),
   );
-  await tooltip("选择服务商 Multi Provider", "查看 Multi Provider");
+  await tooltip("查看服务商 Multi Provider", "查看 Multi Provider");
   await tooltip("测试 Multi Provider", "测试此服务商的全部模型");
   await tooltip("编辑 Multi Provider", "编辑服务商连接和模型", true);
-  await tooltip("选择 Multi Provider · 默认渠道 · alpha", "alpha · 未测试");
   assert.equal(
     calls.length,
     0,
@@ -364,6 +411,7 @@ try {
   await fill("#preset-model-4", "delta");
   await click("保存", "[role=dialog] button");
   await closeDialog();
+  await openDetail("Multi Provider");
   assert(
     await page.$('[aria-label="归因结果"]'),
     "Adding a model must preserve the selected existing result",
@@ -425,7 +473,10 @@ try {
     3,
   );
   assert.match(await rowText("Multi Provider", "alpha"), /已完成/);
+  // 模型只在右侧展示当前选中服务商的列表。
+  await openDetail("Other Provider");
   assert.match(await rowText("Other Provider", "alpha"), /已完成/);
+  await openDetail("Multi Provider");
   await select("Multi Provider", "beta-v2");
   assert.match(await info(), /beta-v2/);
   if (process.env.SCREENSHOT_DIR)
@@ -484,6 +535,7 @@ try {
   await labelled("移除模型 4");
   await click("保存", "[role=dialog] button");
   await closeDialog();
+  await openDetail("Multi Provider");
   assert.equal(
     await page.$('button[aria-label="选择 Multi Provider · 默认渠道 · gamma"]'),
     null,
@@ -500,6 +552,7 @@ try {
   await closeDialog();
   for (const name of ["alpha", "beta-v2", "bad-model", "delta"])
     assert.match(await rowText("Multi Provider", name), /未测试/);
+  await openDetail("Other Provider");
   assert.match(await rowText("Other Provider", "alpha"), /已完成/);
 
   await page.setViewport({ width: 390, height: 844 });
@@ -510,6 +563,7 @@ try {
     ),
     "Mobile page horizontal overflow",
   );
+  await openDetail("Multi Provider");
   assert(
     await page.$$eval(
       '[aria-label="Multi Provider · 默认渠道 的模型"] > [data-model-id]',
@@ -517,7 +571,11 @@ try {
         cards[0].getBoundingClientRect().y ===
         cards[1].getBoundingClientRect().y,
     ),
-    "The mobile sidebar should also show multiple compact models per row",
+    "The mobile detail pane should also show multiple compact models per row",
+  );
+  // 选中服务商会在移动端滚动到详情区，等保存提示消失，避免遮挡卡片按钮。
+  await page.waitForFunction(
+    () => !document.querySelector("[data-sonner-toast]"),
   );
   await labelled("编辑 Multi Provider");
   assert(
@@ -589,11 +647,13 @@ try {
     config.channels[1].models.map((item) => item.model),
     ["shared-model", "other-model"],
   );
-  const cardText = (channel, model = "shared-model") =>
-    page.$eval(
+  const cardText = async (channel, model = "shared-model") => {
+    await openDetail("Channels");
+    return page.$eval(
       `button[aria-label="选择 Channels · ${channel} · ${model}"]`,
       (node) => node.closest("[data-model-id]").textContent,
     );
+  };
   assert(
     await page.$eval(
       `article[data-provider-id="${config.id}"]`,
@@ -653,6 +713,7 @@ try {
   assert.match(await cardText("Budget Plus"), /已完成/);
 
   await page.setViewport({ width: 390, height: 844 });
+  await delay(300);
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

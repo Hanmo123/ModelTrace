@@ -1,3 +1,4 @@
+import { randomId } from "./id";
 // 长整数生成挑战（移植自 static/challenge-browser.js，使用浏览器加密随机源）
 
 export interface Challenge {
@@ -55,7 +56,7 @@ export function generateChallenges(count = 3): Challenge[] {
     '只要每个整数边界清楚，格式可自行选择。',
   ]
   return uniqueLengths(count).map((length, index) => ({
-    id: `probe-${index + 1}-${crypto.randomUUID()}`,
+    id: `probe-${index + 1}-${randomId()}`,
     expected_count: length,
     prompt:
       `${choose(openings)}。${choose(actions)} ${length} 个 1 到 355（含端点）的整数。` +

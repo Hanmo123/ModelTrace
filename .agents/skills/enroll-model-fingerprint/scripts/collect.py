@@ -127,10 +127,33 @@ def load_checkpoint(args: argparse.Namespace, suite: dict) -> dict[str, dict]:
     return saved
 
 
+def responses_text(payload: dict) -> tuple[str | None, str | None]:
+    text = payload.get("output_text")
+    if not isinstance(text, str):
+        text = "".join(
+            part.get("text", "")
+            for item in payload.get("output") or []
+            if item.get("type") == "message"
+            for part in item.get("content") or []
+            if part.get("type") == "output_text"
+        ) or None
+    finish = None
+    if payload.get("status") == "incomplete":
+        reason = (payload.get("incomplete_details") or {}).get("reason")
+        finish = "length" if reason == "max_output_tokens" else reason or "incomplete"
+    return text, finish
+
+
 def collect_task(task: dict, args: argparse.Namespace, api_key: str, stopped: threading.Event) -> dict:
     messages = ([{"role": "system", "content": task["system"]}] if task["system"] else [])
     messages.append({"role": "user", "content": compose_prompt(task)})
-    body = {"model": args.api_model, "messages": messages, "stream": False}
+    api = getattr(args, "api", "chat")
+    if api == "responses":
+        url = args.base_url + "/responses"
+        body = {"model": args.api_model, "input": messages, "stream": False, "store": False}
+    else:
+        url = completion_url(args.base_url)
+        body = {"model": args.api_model, "messages": messages, "stream": False}
     if args.temperature is not None:
         body["temperature"] = args.temperature
     headers = {
@@ -145,14 +168,18 @@ def collect_task(task: dict, args: argparse.Namespace, api_key: str, stopped: th
         started = time.monotonic()
         try:
             request = urllib.request.Request(
-                completion_url(args.base_url), data=json.dumps(body).encode(), headers=headers, method="POST"
+                url, data=json.dumps(body).encode(), headers=headers, method="POST"
             )
             with urllib.request.urlopen(request, timeout=240) as response:
                 payload = json.load(response)
-            choice = payload["choices"][0]
-            text = choice["message"].get("content")
-            if isinstance(text, list):
-                text = "".join(part.get("text", "") for part in text)
+            if api == "responses":
+                text, finish_reason = responses_text(payload)
+            else:
+                choice = payload["choices"][0]
+                text = choice["message"].get("content")
+                finish_reason = choice.get("finish_reason")
+                if isinstance(text, list):
+                    text = "".join(part.get("text", "") for part in text)
             if not isinstance(text, str):
                 raise CollectionError("response has no text content")
             row = make_row(
@@ -167,7 +194,7 @@ def collect_task(task: dict, args: argparse.Namespace, api_key: str, stopped: th
                 "family_id": args.family, "family_name": args.family_name,
                 "api_model": args.api_model, "api_base_url": args.base_url,
                 "response_model": payload.get("model"), "response_id": payload.get("id"),
-                "finish_reason": choice.get("finish_reason"), "usage": payload.get("usage"),
+                "finish_reason": finish_reason, "api_protocol": api, "usage": payload.get("usage"),
                 "request_seconds": round(time.monotonic() - started, 3),
                 "config_id": "reference-collection", "pattern_valid": not quality_issues(text, task["expected_count"]),
                 "collection_attempt": attempt,
@@ -201,6 +228,7 @@ def main() -> int:
     parser.add_argument("--provider", required=True)
     parser.add_argument("--output", required=True, type=Path, help="Staging JSONL, not a canonical family reference")
     parser.add_argument("--temperature", type=float)
+    parser.add_argument("--api", choices=("chat", "responses"), default="chat", help="OpenAI Chat Completions or Responses API")
     parser.add_argument("--api-key-env", default="MODELTRACE_API_KEY")
     parser.add_argument("--api-key-stdin", action="store_true")
     parser.add_argument("--resume", action="store_true")

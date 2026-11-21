@@ -14,6 +14,13 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -93,6 +100,12 @@ const detailPane = ref<HTMLElement | null>(null);
 const selected = computed(
   () => targets.value.find((target) => target.id === selectedId.value) ?? null,
 );
+const selectedProvider = computed(
+  () =>
+    presets.value.find((preset) => preset.id === selected.value?.providerId) ??
+    null,
+);
+const detailOpen = ref(false);
 const dialogOpen = ref(false);
 const editing = ref<ProviderPreset | null>(null);
 const editingChannelId = ref<string>();
@@ -165,12 +178,21 @@ watch(selectedId, async () => {
   detailPane.value?.scrollTo({ top: 0 });
 });
 
-async function selectTarget(target: ModelTarget) {
+function selectTarget(target: ModelTarget) {
   selectedId.value = target.id;
-  await nextTick();
-  if (window.matchMedia("(max-width: 1023px)").matches) {
-    detailPane.value?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
+}
+
+// 卡片只给出每个模型的结论，挑战、回答和归因细节在弹窗里查看。
+function openProvider(provider: ProviderPreset, model?: ModelTarget) {
+  // 点模型行直接打开该模型；点服务商时保留同一服务商下已选的模型。
+  const target =
+    model ??
+    (selected.value?.providerId === provider.id
+      ? selected.value
+      : providerTargets(provider)[0]);
+  if (!target) return;
+  selectTarget(target);
+  detailOpen.value = true;
 }
 
 function locked(providerId: string) {
@@ -183,6 +205,7 @@ function locked(providerId: string) {
 }
 function configure(preset: ProviderPreset | null = null, channelId?: string) {
   if (proxyOpen.value || (preset && locked(preset.id))) return;
+  detailOpen.value = false;
   editing.value = preset;
   editingChannelId.value = channelId;
   dialogOpen.value = true;
@@ -431,116 +454,137 @@ async function executeTests(
         storageError || (!juice && bankError) || routingStorageError
       }}</AlertDescription></Alert
     >
-    <div
-      class="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,38.2fr)_minmax(0,61.8fr)] lg:grid-rows-[minmax(0,1fr)]"
+    <section
+      aria-label="服务商列表"
+      class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-0.5"
     >
-      <section
-        aria-label="服务商列表"
-        class="flex min-h-0 flex-col gap-3 overflow-y-auto p-0.5"
+      <Empty v-if="!presets.length" class="min-h-60 rounded-md border">
+        <EmptyHeader>
+          <EmptyMedia variant="icon"><Server /></EmptyMedia>
+          <EmptyTitle>一个服务商，一张卡片</EmptyTitle>
+          <EmptyDescription
+            >每个服务商可以包含多个渠道和模型。卡片上按渠道列出每个模型的结论，点模型可查看详细过程。</EmptyDescription
+          >
+        </EmptyHeader>
+        <EmptyContent class="flex-row flex-wrap justify-center gap-2">
+          <Button size="sm" @click="configure()"
+            ><Plus data-icon="inline-start" />添加第一个服务商</Button
+          >
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            @click="emit('manual')"
+            ><PenLine data-icon="inline-start" />手动测试</Button
+          >
+        </EmptyContent>
+      </Empty>
+      <div
+        v-else
+        class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
       >
-        <Empty v-if="!presets.length" class="min-h-60 rounded-md border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon"><Server /></EmptyMedia>
-            <EmptyTitle>一个服务商，多个渠道</EmptyTitle>
-            <EmptyDescription
-              >为服务商添加多个渠道，分别配置密钥、倍率和模型。点击模型小卡片查看结果，或按渠道、服务商批量测试。</EmptyDescription
-            >
-          </EmptyHeader>
-          <EmptyContent class="flex-row flex-wrap justify-center gap-2">
-            <Button size="sm" @click="configure()"
-              ><Plus data-icon="inline-start" />添加第一个服务商</Button
-            >
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              @click="emit('manual')"
-              ><PenLine data-icon="inline-start" />手动测试</Button
-            >
-          </EmptyContent>
-        </Empty>
         <ProviderCard
           v-for="preset in presets"
           :key="preset.id"
           :preset="preset"
-          :selected-id="selectedId"
           :runs="runStates"
           :juice="juice"
           :diagnostics="degradationRuns"
           :queued="queued"
           :busy-models="busyModels"
-          :direct-blocked="directBlocked"
           :disabled="!testReady || proxyOpen || batchRunning"
           :locked="locked(preset.id)"
-          @select="selectTarget"
+          @open="openProvider(preset, $event)"
           @test-provider="testProvider(preset)"
-          @test-channel="testChannel(preset, $event)"
           @edit="configure(preset)"
-          @edit-channel="configure(preset, $event)"
         />
-        <p
-          v-if="juice"
-          class="px-1 text-xs leading-relaxed text-muted-foreground"
-        >
-          Juice
-          检测已替换原来的自动测试：每个模型仅请求一次固定提示词，不自动重试或回退通道；全局并发仍为
-          2。失败只显示检测失败，不做二元判定。测试会消耗 API 额度。
-        </p>
-        <p v-else class="px-1 text-xs leading-relaxed text-muted-foreground">
-          每个模型最多 3 题，归因概率达到 99% 即停止后续调用。单个与批量测试共用
-          2 个并发名额，其他模型自动排队。批量测试优先直连；网络/CORS
-          失败会按模型记住，并在已授权时回退代理。重试同一道题可能额外消耗 API
-          额度。
-        </p>
-      </section>
-      <section
-        ref="detailPane"
-        aria-label="服务商测试详情"
-        class="min-h-0 overflow-y-auto"
+      </div>
+      <p
+        v-if="juice"
+        class="mt-auto px-1 text-xs leading-relaxed text-muted-foreground"
       >
-        <DegradationResultDetail
-          v-if="selected && juice"
-          :preset="selected"
-          :run="degradationRuns[selected.id]"
-          :queued="queued.has(selected.id)"
-          :busy="isBusy(selected.id)"
-          :disabled="proxyOpen || batchRunning || isBusy(selected.id)"
-          @test="test(selected)"
-        />
-        <ProviderTestDetail
-          v-else-if="selected"
-          :preset="selected"
-          :run="runStates[selected.id]"
-          :terminal="
-            terminalEnabled ? terminalSessions[selected.id] : undefined
-          "
-          :terminal-available="terminalEnabled"
-          :proxy-available="
-            !!proxyBaseURL && !proxyAllowed && isNetworkFailure(selected.id)
-          "
-          :queued="queued.has(selected.id)"
-          :direct-blocked="directBlocked.has(selected.id)"
-          :disabled="!testReady || proxyOpen || batchRunning || isBusy(selected.id)"
-          @reset-direct="resetDirect(selected)"
-          @test="test(selected)"
-          @terminal="openTerminal(selected)"
-          @proxy="test(selected)"
-        />
-        <Empty v-else class="min-h-80 rounded-md border lg:h-full">
-          <EmptyHeader>
-            <EmptyMedia variant="icon"><Server /></EmptyMedia>
-            <EmptyTitle>{{
-              juice ? "Juice 检测结果" : "模型测试详情"
-            }}</EmptyTitle>
-            <EmptyDescription>{{
-              juice
-                ? "选择左侧渠道下的模型，在这里查看是否降智。"
-                : "选择左侧渠道下的模型，在这里查看独立的挑战、模型回答和归因结果。"
-            }}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </section>
-    </div>
+        Juice
+        检测已替换原来的自动测试：每个模型仅请求一次固定提示词，不自动重试或回退通道；全局并发仍为
+        2。失败只显示检测失败，不做二元判定。测试会消耗 API 额度。
+      </p>
+      <p
+        v-else
+        class="mt-auto px-1 text-xs leading-relaxed text-muted-foreground"
+      >
+        每个模型最多 3 题，归因概率达到 99% 即停止后续调用。单个与批量测试共用
+        2 个并发名额，其他模型自动排队。批量测试优先直连；网络/CORS
+        失败会按模型记住，并在已授权时回退代理。重试同一道题可能额外消耗 API
+        额度。
+      </p>
+    </section>
+    <Dialog v-model:open="detailOpen">
+      <!-- 关闭时不把焦点还给卡片按钮，否则会弹出提示并吞掉下一次点击。 -->
+      <DialogContent
+        class="flex max-h-[90vh] w-[calc(100vw-2rem)] flex-col gap-4 p-0 sm:max-w-4xl"
+        @close-auto-focus.prevent
+      >
+        <DialogHeader class="px-5 pt-5 pr-12">
+          <DialogTitle class="truncate">{{
+            selectedProvider ? presetLabel(selectedProvider) : "测试详情"
+          }}</DialogTitle>
+          <DialogDescription class="truncate">{{
+            juice ? "Juice 降智检测详情" : "各模型的挑战、回答与归因结果"
+          }}</DialogDescription>
+        </DialogHeader>
+        <section
+          ref="detailPane"
+          aria-label="服务商测试详情"
+          class="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto overflow-x-hidden px-5 pb-5"
+        >
+          <ProviderModelPicker
+            v-if="selectedProvider"
+            :preset="selectedProvider"
+            :selected-id="selectedId"
+            :runs="runStates"
+            :juice="juice"
+            :diagnostics="degradationRuns"
+            :queued="queued"
+            :busy-models="busyModels"
+            :direct-blocked="directBlocked"
+            :disabled="!testReady || proxyOpen || batchRunning"
+            :locked="locked(selectedProvider.id)"
+            @select="selectTarget"
+            @test-channel="testChannel(selectedProvider, $event)"
+            @edit-channel="configure(selectedProvider, $event)"
+          />
+          <DegradationResultDetail
+            v-if="selected && juice"
+            :preset="selected"
+            :run="degradationRuns[selected.id]"
+            :queued="queued.has(selected.id)"
+            :busy="isBusy(selected.id)"
+            :disabled="proxyOpen || batchRunning || isBusy(selected.id)"
+            @test="test(selected)"
+          />
+          <ProviderTestDetail
+            v-else-if="selected"
+            :preset="selected"
+            :run="runStates[selected.id]"
+            :terminal="
+              terminalEnabled ? terminalSessions[selected.id] : undefined
+            "
+            :terminal-available="terminalEnabled"
+            :proxy-available="
+              !!proxyBaseURL && !proxyAllowed && isNetworkFailure(selected.id)
+            "
+            :queued="queued.has(selected.id)"
+            :direct-blocked="directBlocked.has(selected.id)"
+            :disabled="
+              !testReady || proxyOpen || batchRunning || isBusy(selected.id)
+            "
+            @reset-direct="resetDirect(selected)"
+            @test="test(selected)"
+            @terminal="openTerminal(selected)"
+            @proxy="test(selected)"
+          />
+        </section>
+      </DialogContent>
+    </Dialog>
     <AlertDialog v-model:open="proxyOpen">
       <AlertDialogContent>
         <AlertDialogHeader>

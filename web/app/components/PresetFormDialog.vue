@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { randomId } from "@/lib/id";
 import {
   MAX_CHANNEL_MODELS,
   MAX_PROVIDER_CHANNELS,
@@ -53,13 +54,13 @@ const emit = defineEmits<{
   remove: [];
 }>();
 const newModel = (model = ""): ProviderModel => ({
-  id: crypto.randomUUID(),
+  id: randomId(),
   model,
   apiType: "chat",
   temperature: null,
 });
 const newChannel = (name = ""): ProviderChannel => ({
-  id: crypto.randomUUID(),
+  id: randomId(),
   name,
   multiplier: "1",
   apiKey: "",

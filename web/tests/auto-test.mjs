@@ -159,6 +159,19 @@ try {
     );
   const dialogClosed = () =>
     page.waitForFunction(() => !document.querySelector("[role=dialog]"));
+  // 检测结果只在服务商详情弹窗里展示；先关掉已开的弹窗再打开目标服务商。
+  async function closeDetail() {
+    if (!(await page.$("[role=dialog]"))) return;
+    await delay(250);
+    await clickText("Close", "[role=dialog] button");
+    await dialogClosed();
+  }
+  async function openDetail(name) {
+    await closeDetail();
+    await page.click(`button[aria-label="查看服务商 ${name}"]`);
+    await page.waitForSelector('[aria-label="服务商测试详情"]');
+    await delay(250);
+  }
 
   await page.waitForSelector('[role=tab][aria-selected="true"]');
   assert.deepEqual(
@@ -244,15 +257,23 @@ try {
   );
 
   await page.click('button[aria-label="测试 Chat Provider"]');
+  assert.equal(
+    await page.$("[role=dialog]"),
+    null,
+    "Testing from a card must not pop up results",
+  );
+  await openDetail("Chat Provider");
   await page.waitForFunction(() =>
     document
       .querySelector('[aria-label="服务商测试详情"]')
       .textContent.includes("有效查询 1/3"),
   );
   assert(await page.$('button[aria-label="编辑 Chat Provider"][disabled]'));
+  await closeDetail();
   await clickText("手动测试", "[role=tab]");
   assert.equal(await page.$eval("textarea", (el) => el.value), "manual kept");
   await clickText("自动测试", "[role=tab]");
+  await openDetail("Chat Provider");
   await page.waitForFunction(() =>
     document
       .querySelector('[aria-label="服务商测试详情"]')
@@ -292,6 +313,7 @@ try {
   );
 
   peak = 0;
+  await closeDetail();
   await clickText("一键测全部");
   await page.waitForFunction(() =>
     document.body.textContent.includes("排队中"),
@@ -314,7 +336,7 @@ try {
   assert.equal(counts["bad-key"], 1); // stop immediately on authentication failure
   assert.equal(counts.invalid, 3); // never generate replacement challenges
   assert.equal(counts["responses-model"], 3);
-  await clickText("Bad key", "article strong");
+  await openDetail("Bad key");
   assert.match(
     await page.$eval('[aria-label="服务商测试详情"]', (el) => el.textContent),
     /Invalid API key/,
@@ -333,12 +355,12 @@ try {
       .length,
     0,
   );
-  await clickText("Invalid output", "article strong");
+  await openDetail("Invalid output");
   assert.match(
     await page.$eval('[aria-label="服务商测试详情"]', (el) => el.textContent),
     /没有获得可分析输出/,
   );
-  await clickText("Chat Provider", "article strong");
+  await openDetail("Chat Provider");
   await page.click(
     '[aria-label="挑战与模型回答"] details:first-of-type summary',
   );
@@ -350,6 +372,7 @@ try {
     numbers,
   );
 
+  await closeDetail();
   await page.click('button[aria-label="编辑 Bad key"]');
   await page.waitForSelector("[role=dialog]");
   await clickText("删除服务商", "[role=dialog] button");

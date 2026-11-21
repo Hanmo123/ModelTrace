@@ -10,6 +10,7 @@ import {
   type ProviderPreset,
 } from "@/lib/providers";
 import { useDirectRouting } from "./useDirectRouting";
+import { randomId } from "@/lib/id";
 
 // Keep the single-request type available to the runner / optional terminal tools.
 export { presetLabel } from "@/lib/providers";
@@ -68,7 +69,7 @@ export function usePresets() {
   }
 
   function addPreset(input: ProviderInput): ProviderPreset {
-    const preset = { ...copy(input), id: crypto.randomUUID() };
+    const preset = { ...copy(input), id: randomId() };
     presets.value = [...presets.value, preset];
     persist();
     return preset;

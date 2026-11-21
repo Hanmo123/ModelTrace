@@ -118,7 +118,10 @@ try {
   page.on("request", async (request) => {
     try {
       const url = new URL(request.url());
-      if (blockBank && /\/data\/bank-(?:manifest\.json|[a-f0-9]{64}\.bin)$/.test(url.pathname))
+      if (
+        blockBank &&
+        /\/data\/bank-(?:manifest\.json|[a-f0-9]{64}\.bin)$/.test(url.pathname)
+      )
         return await request.respond({
           status: 503,
           contentType: "application/json",
@@ -233,7 +236,39 @@ try {
         ),
     );
   }
+  // 检测结果只在服务商详情弹窗里；页头和卡片上的操作在弹窗外。
+  const detailOpen = () =>
+    page.evaluate(
+      () => !!document.querySelector('[aria-label="服务商测试详情"]'),
+    );
+  async function closeDetail() {
+    if (!(await detailOpen())) return;
+    await waitForClosedDialogs();
+    await page.click(
+      '[role=dialog]:has([aria-label="服务商测试详情"]) > button:has(> .sr-only)',
+    );
+    await page.waitForFunction(
+      () =>
+        !document.querySelector("[role=dialog]") &&
+        !document.querySelector('[data-state="closed"].fixed.inset-0') &&
+        document.body.style.pointerEvents !== "none",
+    );
+    await delay(400);
+  }
+  async function openDetail(name = "Diagnostics") {
+    if (await detailOpen()) return;
+    await waitForClosedDialogs();
+    await page.click(`button[aria-label="查看服务商 ${name}"]`);
+    await page.waitForSelector('[aria-label="服务商测试详情"]');
+    await delay(250);
+  }
+  const DETAIL_ACTIONS = ["开始测试", "开始检测", "重新检测", "重新测试"];
+  const PAGE_ACTIONS = ["一键测全部", "关闭 Juice 检测", "撤销代理授权"];
   async function click(text, selector = "button") {
+    if (selector === "button" && DETAIL_ACTIONS.includes(text))
+      await openDetail();
+    if (selector === "button" && PAGE_ACTIONS.includes(text))
+      await closeDetail();
     await waitForClosedDialogs();
     await dismissToasts();
     const handle = await page.evaluateHandle(
@@ -252,6 +287,8 @@ try {
     await delay(100);
   }
   async function labelled(label) {
+    if (/^(选择|测试渠道|编辑渠道) /.test(label)) await openDetail();
+    else if (/^(编辑|测试) /.test(label)) await closeDetail();
     await waitForClosedDialogs();
     await dismissToasts();
     await page.click(`button[aria-label="${label}"]`);
@@ -259,13 +296,19 @@ try {
   }
   const select = (channel, model = "judge-chat") =>
     labelled(`选择 Diagnostics · ${channel} · ${model}`);
-  const result = () =>
-    page.$eval('[aria-label="降智检测结果"]', (node) => node.innerText.trim());
-  const rowText = (channel, model = "judge-chat") =>
-    page.$eval(
+  const result = async () => {
+    await openDetail();
+    return page.$eval('[aria-label="降智检测结果"]', (node) =>
+      node.innerText.trim(),
+    );
+  };
+  const rowText = async (channel, model = "judge-chat") => {
+    await openDetail();
+    return page.$eval(
       `button[aria-label="选择 Diagnostics · ${channel} · ${model}"]`,
       (node) => node.closest("[data-model-id]").textContent,
     );
+  };
   const idle = () =>
     page.waitForFunction(
       () =>
@@ -302,6 +345,7 @@ try {
     );
   }
   async function noAttribution() {
+    await openDetail();
     assert.equal(
       await page.$('[aria-label="服务商测试详情"] [aria-label="归因结果"]'),
       null,
@@ -330,6 +374,7 @@ try {
   await idle();
   const ordinaryCount = calls.length;
   assert(ordinaryCount >= 1 && ordinaryCount <= 3);
+  await openDetail();
   assert(await page.$('[aria-label="归因结果"]'));
   await labelled("编辑 Diagnostics");
   await page.click("#preset-api-key");
@@ -457,6 +502,16 @@ try {
   const beforeAll = calls.length;
   await click("一键测全部");
   await settle(beforeAll + 4);
+  // 卡片按渠道直接列出每个模型是否降智，无需打开详情。
+  await closeDetail();
+  const cardRows = await page.$$eval("[data-card-model-id]", (rows) =>
+    rows.map((row) => row.dataset.status),
+  );
+  assert(cardRows.includes("降智") && cardRows.includes("未降智"), cardRows);
+  if (process.env.SCREENSHOT_DIR)
+    await page.screenshot({
+      path: `${process.env.SCREENSHOT_DIR}/modeltrace-juice-cards.png`,
+    });
   assert(
     calls
       .slice(beforeAll)
@@ -496,6 +551,7 @@ try {
   await click("关闭 Juice 检测");
   await ordinaryTabs();
   assert.equal(await page.$("[data-juice-enabled]"), null);
+  await openDetail();
   assert(
     await page.$('[aria-label="归因结果"]'),
     "Keep the old fingerprint result for restoration",
@@ -563,6 +619,7 @@ try {
   );
   networkFailure = false;
   await page.setViewport({ width: 390, height: 844 });
+  await delay(300);
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

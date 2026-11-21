@@ -10,6 +10,7 @@ import {
 } from "@/lib/fingerprint";
 import type { EndpointPreset } from "./providers";
 import { createTaskQueue } from "./task-queue";
+import { randomId } from "./id";
 import { classifyRequestError } from "./direct-routing";
 import {
   classifyDegradation,
@@ -168,7 +169,7 @@ export function createApiRunner(environment: RunnerEnvironment) {
         task(new AbortController().signal),
       ) as Promise<T>;
     }
-    const token = crypto.randomUUID();
+    const token = randomId();
     const controller = new AbortController();
     controllers.set(id, controller);
     jobs.value = { ...jobs.value, [id]: { mode, token } };
