@@ -72,6 +72,50 @@
   }
 }
 
+/* 仅手动切换时启用，避免首次加载闪动，也不改变日常交互的过渡规则。 */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-transition,
+  html.theme-transition *,
+  html.theme-transition *::before,
+  html.theme-transition *::after {
+    transition-property: background-color, color, border-color, outline-color,
+      text-decoration-color, fill, stroke, box-shadow !important;
+    transition-duration: 300ms !important;
+    transition-timing-function: ease-in-out !important;
+    transition-delay: 0s !important;
+  }
+
+  .theme-icon-enter-active {
+    animation: theme-icon-in 180ms ease-out;
+  }
+
+  .theme-icon-leave-active {
+    animation: theme-icon-out 120ms ease-in;
+  }
+}
+
+@keyframes theme-icon-in {
+  from {
+    opacity: 0;
+    transform: rotate(-60deg) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0) scale(1);
+  }
+}
+
+@keyframes theme-icon-out {
+  from {
+    opacity: 1;
+    transform: rotate(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: rotate(60deg) scale(0.6);
+  }
+}
+
 /* 品牌标识：实心主色方块 */
 .brand-mark {
   @apply bg-primary text-primary-foreground;

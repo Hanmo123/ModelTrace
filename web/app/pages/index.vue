@@ -86,9 +86,13 @@ async function openManual() {
             variant="outline"
             size="icon"
             aria-label="切换主题"
-            @click="toggle"
+            :aria-pressed="isDark"
+            :title="isDark ? '切换为浅色模式' : '切换为深色模式'"
+            @click="toggle()"
           >
-            <Sun v-if="isDark" /><Moon v-else />
+            <Transition name="theme-icon" mode="out-in">
+              <Sun v-if="isDark" /><Moon v-else />
+            </Transition>
           </Button>
           <Button variant="outline" size="icon" as-child>
             <a
