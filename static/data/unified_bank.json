@@ -4190,8 +4190,7 @@
         23,
         31,
         24
-      ],
-      "unreleased": true
+      ]
     },
     {
       "id": "gpt-6.2-astra",
@@ -4570,8 +4569,7 @@
         29,
         22,
         24
-      ],
-      "unreleased": true
+      ]
     },
     {
       "id": "claude-haiku-4-5-20251001",

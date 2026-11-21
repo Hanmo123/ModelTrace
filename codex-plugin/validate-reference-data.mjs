@@ -22,8 +22,8 @@ const boundedModels = [
   { id: 'gpt-6-luna', family: 'gpt', provider: 'codex', reasoningEffort: 'low', cliVersion: '0.155.1' },
   { id: 'gpt-6.1-sol', family: 'gpt', provider: 'api', apiModel: 'gpt-6.1-sol', responseModel: 'gpt-6.1-sol', cleanRawNumbers: true, redactedSource: true },
   { id: 'gpt-6.1-terra', family: 'gpt', provider: 'api', apiModel: 'gpt-6.1-terra', responseModel: 'gpt-6.1-terra', cleanRawNumbers: true, redactedSource: true },
-  { id: 'gpt-6.2-sol', family: 'gpt', provider: 'api', apiModel: 'gpt-6.1-sol', responseModel: 'gpt-6.1-sol', cleanRawNumbers: true, redactedSource: true, unreleased: true },
-  { id: 'gpt-6.2-astra', family: 'gpt', provider: 'api', apiModel: 'gpt-6.2-astra', apiProtocol: 'responses', cleanRawNumbers: true, redactedSource: true, unreleased: true },
+  { id: 'gpt-6.2-sol', family: 'gpt', provider: 'api', apiModel: 'gpt-6.1-sol', responseModel: 'gpt-6.1-sol', cleanRawNumbers: true, redactedSource: true, unreleased: false },
+  { id: 'gpt-6.2-astra', family: 'gpt', provider: 'api', apiModel: 'gpt-6.2-astra', apiProtocol: 'responses', cleanRawNumbers: true, redactedSource: true, unreleased: false },
   { id: 'claude-opus-5-5', family: 'claude', provider: 'oaipro', responseModel: 'claude-opus-5-5', cleanRawNumbers: true },
   { id: 'claude-haiku-5-5', family: 'claude', provider: 'oaipro', responseModel: 'claude-haiku-5-5', cleanRawNumbers: true },
   { id: 'claude-fable-5', family: 'claude', provider: 'api', apiModel: 'claude-fable-5', responseModel: 'claude-fable-5', cleanRawNumbers: true, redactedSource: true },
@@ -92,7 +92,8 @@ for (const spec of boundedModels) {
       assert.equal(row.api_base_url, null, `${row.row_id} contains a private endpoint`);
       assert.equal(row.source_redacted, true, `${row.row_id} source is not marked as redacted`);
     }
-    if (spec.unreleased) assert.equal(row.unreleased, true, `${row.row_id} is not marked as unreleased`);
+    if (spec.unreleased !== undefined)
+      assert.equal(row.unreleased, spec.unreleased ? true : undefined, `${row.row_id} release status changed`);
     const numbers = parseNumbers(row.text);
     assert.equal(numbers.length, row.parsed_count, `${row.row_id} parsed_count is stale`);
     if (spec.cleanRawNumbers) {

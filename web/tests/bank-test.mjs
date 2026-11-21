@@ -18,8 +18,8 @@ const provenance = JSON.parse(await readFile(new URL("codex-plugin/modeltrace-gu
 const enrolledModels = await Promise.all([
   { id: "gpt-6.1-sol", family: "gpt" },
   { id: "gpt-6.1-terra", family: "gpt" },
-  { id: "gpt-6.2-sol", family: "gpt", unreleased: true },
-  { id: "gpt-6.2-astra", family: "gpt", unreleased: true },
+  { id: "gpt-6.2-sol", family: "gpt", unreleased: false },
+  { id: "gpt-6.2-astra", family: "gpt", unreleased: false },
   { id: "claude-sonnet-5-5", family: "claude" },
   { id: "claude-haiku-5-5", family: "claude" },
   { id: "claude-fable-5", family: "claude" },
@@ -68,7 +68,11 @@ test("enrolled model samples and model order are included", () => {
     assert.equal(samples.length, 36);
     assert.equal(model.response_count, samples.length);
     assert.equal(model.family, family);
-    if (unreleased) assert.equal(model.unreleased, true);
+    if (unreleased !== undefined) {
+      const expected = unreleased ? true : undefined;
+      assert.equal(model.unreleased, expected, `${id} release status changed`);
+      assert(samples.every(row => row.unreleased === expected));
+    }
     assert(samples.every(row => row.strict_valid && row.text));
     assert.equal(Object.keys(model.conditions).length, 12);
     assert(Object.values(model.conditions).every(count => count === 3));
@@ -194,12 +198,14 @@ test("quantized formats widen counts rather than clipping to uint8", () => {
 });
 
 test("browser attribution recognizes the enrolled models", () => {
-  for (const { id, family, references } of enrolledModels) {
+  for (const { id, family, references, unreleased } of enrolledModels) {
     const samples = references.filter(row => row.model_id === id).slice(0, 3);
     const result = analyzeGlobalOutputs(samples.map(row => ({text: row.text, expected_count: row.requested_count})), bank);
     assert.equal(result.prediction, id);
     assert.equal(result.family_prediction, family);
     assert.equal(result.used_outputs, 3);
+    if (unreleased !== undefined)
+      assert.equal(result.results.find(model => model.model === id).unreleased, unreleased ? true : undefined);
     assert.equal(result.results.length, bank.models.length);
     assert(result.results.every(model => Number.isFinite(model.probability)));
     assert(Math.abs(result.results.reduce((sum, model) => sum + model.probability, 0) - 1) < 1e-12);
