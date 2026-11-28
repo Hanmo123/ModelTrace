@@ -52,6 +52,11 @@ def builtin_configs() -> dict[str, dict]:
             "bank_file": PROJECT / "data" / "glm_bank.json",
             "data_file": PROJECT / "data" / "glm_reference.jsonl",
         },
+        "qwen": {
+            "label": "Qwen",
+            "bank_file": PROJECT / "data" / "qwen_bank.json",
+            "data_file": PROJECT / "data" / "qwen_reference.jsonl",
+        },
     }
 
 

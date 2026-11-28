@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const rowsByFamily = Object.fromEntries(await Promise.all(['gpt', 'claude', 'deepseek', 'kimi', 'gemini', 'glm'].map(async (family) => {
+const rowsByFamily = Object.fromEntries(await Promise.all(['gpt', 'claude', 'deepseek', 'kimi', 'gemini', 'glm', 'qwen'].map(async (family) => {
   const referencePath = path.join(repository, 'data', `${family}_reference.jsonl`);
   const rows = (await readFile(referencePath, 'utf8'))
     .split(/\r?\n/u)
@@ -42,6 +42,8 @@ const boundedModels = [
   { id: 'glm-5.3-flash', family: 'glm', provider: 'api', apiModel: 'GLM-5.3-Flash::only=智谱,nofallback', responseModel: 'GLM-5.3-Flash::only=智谱,nofallback', cleanRawNumbers: true, redactedSource: true },
   { id: 'kimi-k3.1-pro', family: 'kimi', provider: 'api', apiModel: 'Kimi-K3.1-Pro::only=Moonshot AI,nofallback', responseModel: 'Kimi-K3.1-Pro::only=Moonshot AI,nofallback', cleanRawNumbers: true, redactedSource: true },
   { id: 'deepseek-v4-pro-0813', family: 'deepseek', provider: 'api', apiModel: 'DeepSeek-V4-Pro-0813::only=DeepSeek,nofallback', responseModel: 'DeepSeek-V4-Pro-0813::only=DeepSeek,nofallback', cleanRawNumbers: true, redactedSource: true },
+  { id: 'qwen4-max', family: 'qwen', provider: 'api', apiModel: 'qwen4-max', cleanRawNumbers: true, redactedSource: true },
+  { id: 'qwen3.8-max-0902', family: 'qwen', provider: 'api', apiModel: 'qwen3.8-max-0902', cleanRawNumbers: true, redactedSource: true },
 ];
 
 function parseNumbers(text) {
