@@ -409,6 +409,65 @@ try {
     ),
     3,
   );
+
+  // The global model concurrency is adjustable, applies to batches and persists.
+  assert.equal(
+    await page.$eval("#test-concurrency", (el) => el.textContent.trim()),
+    "同时测 2 个",
+  );
+  await page.click("#test-concurrency");
+  await clickText("同时测 4 个", "[role=option]");
+  await page.waitForFunction(
+    () => localStorage.getItem("modeltrace.test-concurrency.v1") === "4",
+  );
+  peak = 0;
+  await clickText("一键测全部");
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll("button")].some(
+        (button) =>
+          button.textContent.trim() === "一键测全部" && !button.disabled,
+      ),
+    { timeout: 30000 },
+  );
+  assert(peak > 2, `Raised concurrency was not used: ${peak}`);
+  assert(peak <= 4, `Batch exceeded raised concurrency: ${peak}`);
+  await page.reload({ waitUntil: "networkidle0" });
+  assert.equal(
+    await page.$eval("#test-concurrency", (el) => el.textContent.trim()),
+    "同时测 4 个",
+  );
+
+  // Parallel challenges: one model at a time still sends its 3 challenges together.
+  assert.equal(
+    await page.$eval("#challenge-mode", (el) => el.textContent.trim()),
+    "挑战逐题发送",
+  );
+  await page.click("#test-concurrency");
+  await clickText("同时测 1 个", "[role=option]");
+  await page.click("#challenge-mode");
+  await clickText("挑战同时发送", "[role=option]");
+  await page.waitForFunction(
+    () => localStorage.getItem("modeltrace.parallel-challenges.v1") === "true",
+  );
+  peak = 0;
+  const before = calls.length;
+  await clickText("一键测全部");
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll("button")].some(
+        (button) =>
+          button.textContent.trim() === "一键测全部" && !button.disabled,
+      ),
+    { timeout: 30000 },
+  );
+  assert.equal(peak, 3, `Expected one model's 3 challenges in flight: ${peak}`);
+  assert.equal(calls.length - before, 9, "3 models x 3 parallel challenges");
+  await page.reload({ waitUntil: "networkidle0" });
+  assert.equal(
+    await page.$eval("#challenge-mode", (el) => el.textContent.trim()),
+    "挑战同时发送",
+  );
   await page.setViewport({ width: 390, height: 844 });
   assert(
     await page.evaluate(

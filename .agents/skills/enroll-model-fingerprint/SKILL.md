@@ -44,9 +44,21 @@ python3 -m venv .venv
 
 ## 3. 在临时目录采集，可断点续采
 
-附带的 `scripts/collect.py` 支持 **OpenAI Chat Completions**。它复用项目题库、数字解析器和标准行结构，但补充实际响应模型、路由、用量和耗时。用户要求 Anthropic Messages、Responses API 或原生 Codex 采集时，适配对应传输，保留下面相同的题目和校验契约；不要假称该脚本支持这些协议。
+附带的 `scripts/collect.py` 支持 **OpenAI Chat Completions**、**Responses API**（`--api responses`）和 **Anthropic Messages**（`--api anthropic`）。它复用项目题库、数字解析器和标准行结构，但补充实际响应模型、路由、用量和耗时。Anthropic 规则与网页端一致（`scripts/protocols.py`）：根地址不以 `/v1` 结尾时自动补上（如 `https://api.deepseek.com/anthropic`），system 前缀放在顶层 `system` 字段，`max_tokens` 固定 4096，只记录最终 `text` 块；官方 `api.anthropic.com` 只发 `x-api-key`，其他服务商同时发 `x-api-key` 与同一密钥的 `Authorization: Bearer`。用户要求原生 Codex、Gemini `generateContent` 或 CLI 采集时，适配对应传输，保留相同的题目和校验契约；不要假称该脚本支持这些协议。采集协议应与之后实际测试该模型时使用的协议一致。
 
-脚本先用第一条正式挑战验证连接；该回答直接计入 36 条。后续最多并发 2，每题最多尝试 3 次；不可重试的 HTTP 错误会停止后续任务。失败保留已成功的检查点，不写指纹库。成功结果逐条落盘，完成后才允许导入。
+### 交互式批量采集
+
+用户希望从服务商的模型列表中挑选、一次采集多个模型时，让用户在自己的终端运行 `scripts/interactive.py`（需要交互终端；智能体不要代替用户输入密钥）：
+
+```bash
+.venv/bin/python -X utf8 "$SKILL_DIR/scripts/interactive.py"
+# 可预填：--base-url --api {chat,responses,anthropic} --provider --work-dir
+#         --concurrency N（每个模型的并发请求数，1-16）--parallel-models N（同时采集的模型数，1-8）
+```
+
+脚本依次：填写 Endpoint 与协议 → 读取 `MODELTRACE_API_KEY` 或隐藏输入密钥 → 拉取 `/models`（规则同网页端「从上游获取」；失败时可切换列表接口、填写单独的列表地址或手动输入模型 ID）→ 筛选与多选 → 按模型推断标签（去掉 `::` 路由后缀和 `vendor/` 前缀）和家族，已录入的标签会被标记并拒绝复用 → 选择并发（每个模型的并发请求数，默认 2；多个模型时还可选择同时采集几个，默认 1，总并发 = 两者相乘）→ 确认请求数后调用 `collect.py`（密钥只经标准输入传递；并行采集多个模型时，每行输出带 `[标签]` 前缀，Ctrl+C 会结束所有子进程，检查点保留）。检查点按 `<工作目录>/<来源>/<标签>/reference.jsonl` 保存，默认工作目录在系统临时目录下；重新运行时可续采、备份后重采或跳过。完成后可选择按第 4 节模板相同的检查与脱敏导入已注册家族，并打印第 5 节的重建命令；未注册家族只采集不导入。
+
+脚本先用第一条正式挑战验证连接；该回答直接计入 36 条。后续按 `--concurrency`（1-16，默认 2）并发，每题最多尝试 3 次；408/429/5xx 会按 `Retry-After`（最多 60 秒）或指数退避后重试；不可重试的 HTTP 错误会停止后续任务。失败保留已成功的检查点，不写指纹库。成功结果逐条落盘，完成后才允许导入。
 
 示例中只有公开路由和标签；密钥需已放入 `MODELTRACE_API_KEY`。没有环境变量时，脚本可从交互终端隐藏读取；智能体也可通过 `--api-key-stdin` 传入已有密钥。
 
@@ -155,7 +167,7 @@ git diff --check
 Skill 自身的采集脚本可用完全离线的模拟请求回归检查：
 
 ```bash
-.venv/bin/python -m unittest discover -s "$SKILL_DIR/tests" -v
+.venv/bin/python -X utf8 -m unittest discover -s "$SKILL_DIR/tests" -v  # Windows 需 -X utf8
 ```
 
 最终用用户的语言报告：目标调用 ID、有效回答数/数字数/环境数、文件位置、加入后的模型数、校验结果和已知限制。涉及准确率时写清是训练样本回放、留出交叉验证还是独立测试，给出分子/分母；重叠的双题组合和同批样本不是独立试验，100% 的小样本成绩不保证未来准确率。缺样、校准缺失或测试失败必须具体说明，不能宣布完整入库成功。

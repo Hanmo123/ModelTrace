@@ -95,8 +95,8 @@ def main() -> None:
         "scope": "Grouped held-out evaluation on saved references; overlapping groups are not independent trials; no new endpoint sampling.",
     }
     if not args.dry_run:
-        family_path.write_text(family_text, encoding="utf-8")
-        bank_path.write_text(unified_text, encoding="utf-8")
+        family_path.write_text(family_text, encoding="utf-8", newline="\n")
+        bank_path.write_text(unified_text, encoding="utf-8", newline="\n")
         for path in copies:
             shutil.copyfile(bank_path, path)
         subprocess.run(["node", "codex-plugin/build-plugin.mjs"], cwd=REPOSITORY, check=True)
@@ -104,7 +104,7 @@ def main() -> None:
         if any(path.read_bytes() != bank_path.read_bytes() for path in [*copies, plugin_bank]):
             raise RuntimeError("Client bank copies do not match")
     args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(encode(report), encoding="utf-8")
+    args.report.write_text(encode(report), encoding="utf-8", newline="\n")
     print(json.dumps({"status": "complete", "dry_run": args.dry_run, "report": str(args.report)}))
 
 

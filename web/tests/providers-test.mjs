@@ -389,4 +389,45 @@ test("FIFO concurrency, duplicate joining and failed-task release remain shared"
   assert.equal(queue.has("bad"), false);
   assert.equal(await queue.enqueue("bad", async () => "retry"), "retry");
   assert.throws(() => createTaskQueue(0));
+  assert.throws(() => createTaskQueue(9));
+});
+test("queue concurrency can change while tasks wait, without interrupting running ones", async () => {
+  const queue = createTaskQueue(1);
+  let active = 0,
+    peak = 0;
+  const releases = [];
+  const run = (key) =>
+    queue.enqueue(key, async () => {
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => releases.push(resolve));
+      active--;
+      return key;
+    });
+  const first = Array.from({ length: 5 }, (_, index) => run(`a${index}`));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(active, 1);
+  queue.setConcurrency(4);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(active, 4, "raising the limit starts waiting tasks immediately");
+  queue.setConcurrency(2);
+  assert.equal(queue.concurrency(), 2);
+  assert.equal(active, 4, "lowering the limit never cancels running tasks");
+  while (releases.length) {
+    releases.shift()();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert(active <= 4);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(await Promise.all(first), ["a0", "a1", "a2", "a3", "a4"]);
+  peak = 0;
+  const second = Array.from({ length: 6 }, (_, index) => run(`b${index}`));
+  for (let done = 0; done < 6; done++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert(active <= 2, "new tasks respect the lowered limit");
+    releases.shift()();
+  }
+  await Promise.all(second);
+  assert.equal(peak, 2);
+  assert.throws(() => queue.setConcurrency(0));
+  assert.throws(() => queue.setConcurrency(1.5));
 });

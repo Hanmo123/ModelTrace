@@ -4,7 +4,16 @@ import { toast } from "vue-sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import ActionTooltip from "@/components/ActionTooltip.vue";
+import { CONCURRENCY_OPTIONS } from "@/composables/useApiTest";
 import {
   Empty,
   EmptyContent,
@@ -67,6 +76,21 @@ const {
   runBatch,
   clearRun,
 } = useApiTest();
+const { concurrency, setConcurrency } = useTestConcurrency();
+const concurrencyValue = computed({
+  get: () => String(concurrency.value),
+  set: (value: string) => setConcurrency(Number(value)),
+});
+const { enabled: parallelChallenges, setEnabled: setParallelChallenges } =
+  useParallelChallenges();
+const challengeMode = computed({
+  get: () => (parallelChallenges.value ? "parallel" : "sequential"),
+  set: (value: string) => setParallelChallenges(value === "parallel"),
+});
+const CHALLENGE_MODES = {
+  sequential: "挑战逐题发送",
+  parallel: "挑战同时发送",
+} as const;
 const targets = computed(() => presets.value.flatMap(providerTargets));
 const testReady = computed(() => !preparingBank.value);
 const {
@@ -424,6 +448,46 @@ async function executeTests(
           @click="configure()"
           ><Plus data-icon="inline-start" />添加服务商</Button
         >
+        <Select v-model="challengeMode">
+          <SelectTrigger
+            id="challenge-mode"
+            class="h-8 w-auto min-w-0 gap-2 text-xs"
+            aria-label="每个模型的挑战发送方式"
+            title="逐题发送：达到 99% 即停止，通常 1 次请求即可。同时发送：3 道挑战一起发出，更快；达到 99% 后只能取消仍在进行的请求，已发出的请求服务商可能照常计费。设置在测试开始排队时生效。"
+            ><SelectValue>{{
+              CHALLENGE_MODES[challengeMode as keyof typeof CHALLENGE_MODES]
+            }}</SelectValue></SelectTrigger
+          >
+          <SelectContent
+            ><SelectGroup
+              ><SelectItem
+                v-for="(label, mode) in CHALLENGE_MODES"
+                :key="mode"
+                :value="mode"
+                >{{ label }}</SelectItem
+              ></SelectGroup
+            ></SelectContent
+          >
+        </Select>
+        <Select v-model="concurrencyValue">
+          <SelectTrigger
+            id="test-concurrency"
+            class="h-8 w-auto min-w-0 gap-2 text-xs"
+            aria-label="同时测试的模型数"
+            title="同时测试的模型数（单个模型内的挑战仍逐个发送，达到 99% 即提前停止）。调低后，已开始的测试会继续完成。"
+            ><SelectValue>同时测 {{ concurrency }} 个</SelectValue></SelectTrigger
+          >
+          <SelectContent
+            ><SelectGroup
+              ><SelectItem
+                v-for="option in CONCURRENCY_OPTIONS"
+                :key="option"
+                :value="String(option)"
+                >同时测 {{ option }} 个</SelectItem
+              ></SelectGroup
+            ></SelectContent
+          >
+        </Select>
         <Button
           size="sm"
           :disabled="
@@ -433,7 +497,7 @@ async function executeTests(
             proxyOpen ||
             targets.every((target) => isBusy(target.id))
           "
-          :title="`测试全部 ${targets.length} 个模型，全局并发 2`"
+          :title="`测试全部 ${targets.length} 个模型，同时测试 ${concurrency} 个`"
           @click="testAll"
         >
           <Loader2
@@ -511,8 +575,11 @@ async function executeTests(
         v-else
         class="mt-auto px-1 text-xs leading-relaxed text-muted-foreground"
       >
-        每个模型最多 3 题，归因概率达到 99% 即停止后续调用。单个与批量测试共用
-        2 个并发名额，其他模型自动排队。批量测试优先直连；网络/CORS
+        {{
+          parallelChallenges
+            ? "每个模型的 3 题同时发出，归因概率达到 99% 即取消仍在进行的请求（已发出的请求可能照常计费）。"
+            : "每个模型最多 3 题，逐题发送，归因概率达到 99% 即停止后续调用。"
+        }}单个与批量测试共用 {{ concurrency }} 个并发名额，其他模型自动排队。批量测试优先直连；网络/CORS
         失败会按模型记住，并在已授权时回退代理。重试同一道题可能额外消耗 API
         额度。
       </p>

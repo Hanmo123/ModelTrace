@@ -33,6 +33,7 @@ def main() -> None:
     OUTPUT.write_text(
         json.dumps(bank, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     print(
         json.dumps(

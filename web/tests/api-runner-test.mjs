@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 const output = await build({
   stdin: {
-    contents: `export { useApiTest } from './app/composables/useApiTest';
+    contents: `export { useApiTest, useParallelChallenges } from './app/composables/useApiTest';
       export { useDirectRouting } from './app/composables/useDirectRouting';
       export { usePresets } from './app/composables/usePresets';
       export { providerTargets } from './app/lib/providers';
@@ -27,8 +27,21 @@ const output = await build({
           const call = { ...options.model, prompt: options.prompt, maxRetries: options.maxRetries };
           s.calls.push(call);
           s.active++; s.peak = Math.max(s.peak, s.active);
-          await new Promise(resolve => setTimeout(resolve, 5));
-          s.active--;
+          try {
+            await new Promise((resolve, reject) => {
+              let settled = false;
+              setTimeout(() => { settled = true; resolve(); }, s.delayFor?.(call) ?? 5);
+              // Opt-in so older scenarios keep their timing semantics.
+              if (s.respectAbort) options.abortSignal?.addEventListener('abort', () => {
+                if (settled) return;
+                settled = true;
+                s.aborted = (s.aborted || 0) + 1;
+                reject(Object.assign(new Error('aborted'), {name: 'AbortError'}));
+              }, {once: true});
+            });
+          } finally {
+            s.active--;
+          }
           const failure = s.failure?.(call);
           if (failure) throw failure;
           if (s.failModels?.includes(options.model.id)) throw Object.assign(new Error('mock auth failure'), {statusCode: 401});
@@ -91,6 +104,7 @@ Object.assign(globalThis, {
 });
 const {
   useApiTest,
+  useParallelChallenges,
   useDirectRouting,
   usePresets,
   providerTargets,
@@ -699,6 +713,89 @@ assert.equal(crossMode.runStates.value[preset.id], undefined);
 assert.equal(crossMode.degradationRuns.value["normal-mode"], undefined);
 assert.equal(crossMode.isBusy(preset.id), false);
 assert.deepEqual(crossMode.queuedIds.value, []);
+
+// Parallel challenges: all three requests start together; results are
+// analyzed as they arrive, in challenge order.
+{
+  const runner = reset([0.4, 0.7, 0.8]);
+  useParallelChallenges().setEnabled(true);
+  const result = await runner.runPreset(preset);
+  assert.equal(result.parallel, true);
+  assert.equal(runnerScenario.calls.length, 3);
+  assert.equal(runnerScenario.peak, 3);
+  assert.deepEqual(result.steps, ["done", "done", "done"]);
+  assert.equal(result.validCount, 3);
+  assert.equal(result.earlyStopped, false);
+  assert.equal(result.status, "success");
+  assert.equal(storage.get("modeltrace.parallel-challenges.v1"), "true");
+}
+// Reaching 99% on the first answer cancels the requests still in flight.
+{
+  const runner = reset([0.99]);
+  useParallelChallenges().setEnabled(true);
+  runnerScenario.respectAbort = true;
+  runnerScenario.delayFor = (call) => (call.prompt === "numbers 1" ? 5 : 2000);
+  const started = Date.now();
+  const result = await runner.runPreset(preset);
+  assert(Date.now() - started < 1000, "slow challenges must be cancelled");
+  assert.equal(runnerScenario.calls.length, 3, "all challenges were sent");
+  assert.equal(runnerScenario.aborted, 2);
+  assert.deepEqual(result.steps, ["skipped", "done", "skipped"]);
+  assert.equal(result.earlyStopped, true);
+  assert.equal(result.status, "success");
+  assert.match(result.message, /已取消仍在进行的挑战/);
+  assert.equal(runnerScenario.analyzed, 1);
+}
+// Authentication failure stops the other challenges instead of waiting.
+{
+  const runner = reset([0.4]);
+  useParallelChallenges().setEnabled(true);
+  runnerScenario.respectAbort = true;
+  runnerScenario.delayFor = (call) => (call.prompt === "numbers 0" ? 5 : 2000);
+  runnerScenario.failure = (call) =>
+    call.prompt === "numbers 0"
+      ? Object.assign(new Error("mock auth failure"), { statusCode: 401 })
+      : undefined;
+  const result = await runner.runPreset(preset);
+  assert.deepEqual(result.steps, ["error", "skipped", "skipped"]);
+  assert.equal(result.status, "failed");
+  assert.equal(result.errors.length, 1);
+}
+// Direct-first batches: every parallel challenge that fails direct is retried
+// once through the proxy; the failure is recorded once.
+{
+  const runner = reset([0.4, 0.5, 0.6]);
+  useParallelChallenges().setEnabled(true);
+  runnerScenario.failure = (call) =>
+    call.config.baseURL === preset.baseUrl ? networkFailure() : undefined;
+  const [result] = await runner.runBatch([{ ...preset, id: "parallel-direct" }], proxyURL);
+  assert.equal(result.transport, "proxy");
+  assert.equal(result.directNetworkFailed, true);
+  assert.deepEqual(result.steps, ["done", "done", "done"]);
+  const direct = runnerScenario.calls.filter((call) => call.config.baseURL === preset.baseUrl);
+  const proxied = runnerScenario.calls.filter((call) => call.config.baseURL === proxyURL);
+  assert.equal(direct.length, 3);
+  assert.equal(proxied.length, 3);
+  assert.deepEqual(
+    proxied.map((call) => call.prompt).sort(),
+    ["numbers 0", "numbers 1", "numbers 2"],
+    "each challenge is retried with its own prompt",
+  );
+  assert.equal(
+    Object.keys(decodeDirectFailures(storage.get(DIRECT_FAILURE_STORAGE_KEY))).length,
+    1,
+  );
+}
+// The setting is frozen when a test is enqueued.
+{
+  const runner = reset([0.4]);
+  const settings = useParallelChallenges();
+  const queued = runner.runPreset(preset);
+  settings.setEnabled(true);
+  const result = await queued;
+  assert.equal(result.parallel, false);
+  assert.equal(runnerScenario.peak, 1);
+}
 
 console.log(
   "PASS fingerprint limits/queue/direct-first routing plus single-question binary diagnostics, independent states, cross-mode locking, shared concurrency and no attribution/raw output",

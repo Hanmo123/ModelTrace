@@ -13,6 +13,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { presetLabel, type ModelTarget } from "@/composables/usePresets";
+import { API_TYPE_LABELS } from "@/lib/providers";
 import type { PresetRunState, StepState } from "@/composables/useApiTest";
 import type { TerminalSession } from "@/composables/useTerminalTest";
 
@@ -77,11 +78,7 @@ const labels: Record<StepState, string> = {
           {{ preset.multiplier }}× · {{ preset.baseUrl }}
         </p>
         <p class="break-all text-xs text-muted-foreground">
-          {{
-            preset.apiType === "responses"
-              ? "Responses API"
-              : "Chat Completions"
-          }}
+          {{ API_TYPE_LABELS[preset.apiType] }}
           <span v-if="run">
             ·
             {{
@@ -222,7 +219,7 @@ const labels: Record<StepState, string> = {
               "
               class="font-normal"
             >
-              {{ labels[run.steps[index]!] }}
+              {{ run.parallel && run.steps[index] === "skipped" ? "已取消" : labels[run.steps[index]!] }}
             </Badge>
             <span class="tnum text-muted-foreground">
               期望 {{ challenge.expected_count }} 个数字 · 已识别

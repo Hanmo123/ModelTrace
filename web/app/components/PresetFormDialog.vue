@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ClipboardList, Plus, Trash2 } from "lucide-vue-next";
+import { ClipboardList, CloudDownload, Plus, Trash2 } from "lucide-vue-next";
 import ActionTooltip from "@/components/ActionTooltip.vue";
+import UpstreamModelPicker from "@/components/UpstreamModelPicker.vue";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,6 +33,9 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { randomId } from "@/lib/id";
 import {
+  API_TYPES,
+  API_TYPE_LABELS,
+  API_TYPE_SHORT_LABELS,
   MAX_CHANNEL_MODELS,
   MAX_PROVIDER_CHANNELS,
   normalizeMultiplier,
@@ -40,6 +44,7 @@ import {
   type ProviderPreset,
   type ProviderChannel,
   type ProviderModel,
+  type ApiType,
 } from "@/lib/providers";
 
 const props = defineProps<{
@@ -53,10 +58,10 @@ const emit = defineEmits<{
   save: [input: ProviderInput];
   remove: [];
 }>();
-const newModel = (model = ""): ProviderModel => ({
+const newModel = (model = "", apiType: ApiType = "chat"): ProviderModel => ({
   id: randomId(),
   model,
-  apiType: "chat",
+  apiType,
   temperature: null,
 });
 const newChannel = (name = ""): ProviderChannel => ({
@@ -85,6 +90,13 @@ const activeErrors = computed(() => channelErrors[channel.value.id] ?? {});
 // Each channel owns its un-applied paste; switching never discards a draft.
 const bulkTexts = reactive<Record<string, string>>(Object.create(null));
 const bulkOpen = reactive<Record<string, boolean>>(Object.create(null));
+const upstreamOpen = reactive<Record<string, boolean>>(Object.create(null));
+const channelModelNames = computed(() =>
+  channel.value.models.map((row) => row.model.trim()).filter(Boolean),
+);
+const upstreamCapacity = computed(
+  () => MAX_CHANNEL_MODELS - channelModelNames.value.length,
+);
 const bulkText = computed({
   get: () => bulkTexts[channel.value.id] ?? "",
   set: (value) => {
@@ -123,7 +135,9 @@ watch(
     activeId.value =
       form.channels.find((item) => item.id === props.initialChannelId)?.id ??
       form.channels[0]!.id;
-    [errors, channelErrors, bulkTexts, bulkOpen].forEach(clearMap);
+    [errors, channelErrors, bulkTexts, bulkOpen, upstreamOpen].forEach(
+      clearMap,
+    );
   },
   { immediate: true },
 );
@@ -143,6 +157,7 @@ function removeChannel() {
   form.channels.splice(index, 1);
   delete bulkTexts[id];
   delete bulkOpen[id];
+  delete upstreamOpen[id];
   delete channelErrors[id];
   activeId.value = form.channels[Math.min(index, form.channels.length - 1)]!.id;
 }
@@ -154,17 +169,19 @@ async function appendModel() {
 }
 function importModels(
   item: ProviderChannel,
-  text: string,
+  source: string | string[],
   replaceIndex?: number,
+  apiType?: ApiType,
 ) {
   const rows = item.models.map((row) => ({ ...row }));
   if (replaceIndex !== undefined) rows[replaceIndex]!.model = "";
   const names = new Set(rows.map((row) => row.model.trim()).filter(Boolean));
-  for (const model of parseModelIds(text)) {
+  const ids = typeof source === "string" ? parseModelIds(source) : source;
+  for (const model of ids) {
     if (names.has(model)) continue;
     const empty = rows.find((row) => !row.model.trim());
-    if (empty) empty.model = model;
-    else rows.push(newModel(model));
+    if (empty) Object.assign(empty, { model, ...(apiType ? { apiType } : {}) });
+    else rows.push(newModel(model, apiType));
     names.add(model);
   }
   if (names.size > MAX_CHANNEL_MODELS) {
@@ -183,6 +200,9 @@ function applyBulk(item = channel.value) {
   if (!importModels(item, text)) return false;
   bulkTexts[item.id] = "";
   return true;
+}
+function addUpstreamModels(models: string[], apiType: ApiType) {
+  importModels(channel.value, models, undefined, apiType);
 }
 function pasteModels(event: ClipboardEvent, index: number) {
   const text = event.clipboardData?.getData("text") || "";
@@ -206,9 +226,9 @@ async function submit() {
       url.hash
     )
       throw new Error();
-    if (/\/(chat\/completions|responses)\/?$/.test(url.pathname))
+    if (/\/(chat\/completions|responses|messages|models)\/?$/.test(url.pathname))
       errors.baseUrl =
-        "请填写 API 根地址（例如 /v1），不要包含 /chat/completions 或 /responses";
+        "请填写 API 根地址（例如 /v1），不要包含 /chat/completions、/responses、/messages 或 /models";
   } catch {
     errors.baseUrl =
       "请填写有效的 HTTP(S) API 根地址，不含凭据、查询参数或锚点";
@@ -313,8 +333,9 @@ async function submit() {
                     aria-describedby="endpoint-hint endpoint-error"
                   />
                   <FieldDescription id="endpoint-hint"
-                    >所有渠道共用此 API 根地址；SDK
-                    自动追加请求路径。</FieldDescription
+                    >所有渠道共用此 API 根地址，自动追加请求路径。Anthropic
+                    协议的模型若根地址不以 /v1 结尾会自动补上，可直接填厂商文档中的
+                    Base URL（如 https://api.deepseek.com/anthropic）。</FieldDescription
                   >
                   <FieldError v-if="errors.baseUrl" id="endpoint-error">{{
                     errors.baseUrl
@@ -473,7 +494,7 @@ async function submit() {
                 <FieldGroup
                   v-for="(row, index) in channel.models"
                   :key="row.id"
-                  class="grid grid-cols-[minmax(0,1fr)_7.5rem_2rem] items-start gap-2"
+                  class="grid grid-cols-[minmax(0,1fr)_8.5rem_2rem] items-start gap-2"
                 >
                   <Field
                     :data-invalid="!!activeErrors[`model:${row.id}`]"
@@ -504,14 +525,16 @@ async function submit() {
                     <Select v-model="row.apiType" :disabled="disabled">
                       <SelectTrigger :id="protocolId(index)"
                         ><SelectValue>{{
-                          row.apiType === "responses" ? "Responses" : "Chat"
+                          API_TYPE_SHORT_LABELS[row.apiType]
                         }}</SelectValue></SelectTrigger
                       >
                       <SelectContent
                         ><SelectGroup
-                          ><SelectItem value="chat">Chat</SelectItem
-                          ><SelectItem value="responses"
-                            >Responses API</SelectItem
+                          ><SelectItem
+                            v-for="type in API_TYPES"
+                            :key="type"
+                            :value="type"
+                            >{{ API_TYPE_LABELS[type] }}</SelectItem
                           ></SelectGroup
                         ></SelectContent
                       >
@@ -550,6 +573,15 @@ async function submit() {
                   @click="bulkOpen[channel.id] = !bulkOpen[channel.id]"
                   ><ClipboardList data-icon="inline-start" />批量添加</Button
                 >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  :aria-expanded="!!upstreamOpen[channel.id]"
+                  aria-controls="upstream-model-panel"
+                  @click="upstreamOpen[channel.id] = !upstreamOpen[channel.id]"
+                  ><CloudDownload data-icon="inline-start" />从上游获取</Button
+                >
                 <span class="ml-auto text-xs text-muted-foreground"
                   >每渠道最多 {{ MAX_CHANNEL_MODELS }} 个</span
                 >
@@ -580,6 +612,20 @@ async function submit() {
                   >
                 </div>
               </Field>
+              <KeepAlive :max="MAX_PROVIDER_CHANNELS">
+                <UpstreamModelPicker
+                  v-if="upstreamOpen[channel.id]"
+                  id="upstream-model-panel"
+                  :key="channel.id"
+                  :base-url="form.baseUrl"
+                  :api-key="channel.apiKey"
+                  :existing="channelModelNames"
+                  :capacity="upstreamCapacity"
+                  :default-api-type="channel.models[0]?.apiType ?? 'chat'"
+                  :disabled="disabled"
+                  @add="addUpstreamModels"
+                />
+              </KeepAlive>
             </FieldSet>
             <p class="text-xs leading-relaxed text-muted-foreground">
               配置仅保存在当前浏览器，每个服务商最多

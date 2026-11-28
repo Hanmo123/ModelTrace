@@ -1,4 +1,9 @@
-import { DEFAULT_CHANNEL_ID, modelRunId, type ApiType } from "./providers";
+import {
+  DEFAULT_CHANNEL_ID,
+  isApiType,
+  modelRunId,
+  type ApiType,
+} from "./providers";
 
 export const DIRECT_FAILURE_STORAGE_KEY = "modeltrace.direct-failures.v1";
 
@@ -26,7 +31,7 @@ export function decodeDirectFailures(
       record(entry) &&
       typeof entry.baseUrl === "string" &&
       typeof entry.model === "string" &&
-      (entry.apiType === "chat" || entry.apiType === "responses")
+      isApiType(entry.apiType)
     ) {
       const failure: DirectFailure = {
         baseUrl: entry.baseUrl,

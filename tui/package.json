@@ -14,11 +14,12 @@
     "test": "npm run build && node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "2.0.106",
     "@ai-sdk/openai": "2.0.130",
-    "ai": "5.0.266",
     "@vue-tui/runtime": "0.3.0",
-    "vue": "3.5.43",
-    "strip-ansi": "7.1.2"
+    "ai": "5.0.266",
+    "strip-ansi": "7.1.2",
+    "vue": "3.5.43"
   },
   "overrides": {
     "undici": "6.28.0"
