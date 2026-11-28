@@ -21,6 +21,10 @@ const FAMILY_TONES: Record<string, FamilyTone> = {
     dot: 'bg-violet-500',
     chip: 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-400',
   },
+  qwen: {
+    dot: 'bg-indigo-500',
+    chip: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400',
+  },
 }
 
 const FALLBACK_TONE: FamilyTone = {

@@ -49,6 +49,7 @@ FAMILY_HINTS = (
     (r"kimi|moonshot", "kimi"),
     (r"gemini", "gemini"),
     (r"glm", "glm"),
+    (r"qwen|qwq", "qwen"),
     (r"^(gpt|chatgpt|codex|o\d)", "gpt"),
 )
 LIST_STYLE_LABELS = {"openai": "OpenAI 兼容（Bearer）", "anthropic": "Anthropic（x-api-key）"}

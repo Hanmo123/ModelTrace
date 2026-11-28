@@ -15,6 +15,7 @@ SOURCES = {
     "kimi": ("Kimi", PROJECT / "data" / "kimi_reference.jsonl"),
     "gemini": ("Gemini", PROJECT / "data" / "gemini_reference.jsonl"),
     "glm": ("GLM", PROJECT / "data" / "glm_reference.jsonl"),
+    "qwen": ("Qwen", PROJECT / "data" / "qwen_reference.jsonl"),
 }
 
 

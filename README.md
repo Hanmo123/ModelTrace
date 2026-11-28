@@ -257,7 +257,7 @@ MODELTRACE_PYTHON=.venv/bin/python node web/scripts/benchmark-bank-quantization.
 
 ### 已收录型号
 
-项目中现有指纹库共包含六个模型家族、37 个模型：
+项目中现有指纹库共包含七个模型家族、39 个模型：
 
 ```
 gpt-5.4
@@ -297,6 +297,8 @@ gemini-4-hydrogen
 gemini-4-neon
 glm-5.3
 glm-5.3-flash
+qwen4-max
+qwen3.8-max-0902
 ```
 
 早期 GPT 采集自官方订阅 Codex，早期 Claude 采集自 [OAIPro](https://api.oaipro.com/)；下列型号另经兼容 OpenAI 的 API 采集。
@@ -320,6 +322,8 @@ DeepSeek 和 Kimi 通过兼容 OpenAI 的 API 采集，均使用服务商默认�
 `deepseek-v4.1-flash-1017` 采集自 DeepSeek 官方兼容 OpenAI 的 API，服务商公布的模型名为 `deepseek-flash`（模型卡片写作 DeepSeek-V4.1-Flash），代号 `deepseek-v4.1-flash-1017`。同样使用默认采样参数，覆盖 12 种环境下的 36 条有效回答，公开数据已移除接入地址。
 
 `glm-5.3`、`glm-5.3-flash`、`kimi-k3.1-pro` 和 `deepseek-v4-pro-0813` 均通过兼容 OpenAI 的 API 采集，调用 ID 分别为 `GLM-5.3::only=智谱,nofallback`、`GLM-5.3-Flash::only=智谱,nofallback`、`Kimi-K3.1-Pro::only=Moonshot AI,nofallback` 和 `DeepSeek-V4-Pro-0813::only=DeepSeek,nofallback`。均使用默认采样参数，各覆盖 12 种环境下的 36 条有效回答，公开数据已移除私有接入地址和渠道标识。
+
+`qwen4-max` 和 `qwen3.8-max-0902` 通过阿里云百炼兼容 OpenAI 的 Chat Completions 接口采集，调用 ID 与标签相同，响应回显一致。均使用服务商默认采样参数，各覆盖 12 种环境下的 36 条有效回答，公开数据已移除私有接入地址。
 
 ## 声明
 

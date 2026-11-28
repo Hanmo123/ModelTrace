@@ -107,7 +107,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(interactive.guess_family("DeepSeek-V4-Pro"), "deepseek")
         self.assertEqual(interactive.guess_family("o4-mini"), "gpt")
         self.assertEqual(interactive.guess_family("moonshot-kimi-k3"), "kimi")
-        self.assertIsNone(interactive.guess_family("qwen-max"))
+        self.assertEqual(interactive.guess_family("qwen4-max"), "qwen")
+        self.assertIsNone(interactive.guess_family("mistral-large"))
 
 
 def mock_server(anthropic_lists=True, delay=0.0, throttle_first=0):

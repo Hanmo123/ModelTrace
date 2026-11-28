@@ -37,6 +37,8 @@ const enrolledModels = await Promise.all([
   { id: "glm-5.3-flash", family: "glm" },
   { id: "kimi-k3.1-pro", family: "kimi" },
   { id: "deepseek-v4-pro-0813", family: "deepseek" },
+  { id: "qwen4-max", family: "qwen" },
+  { id: "qwen3.8-max-0902", family: "qwen" },
 ].map(async model => ({
   ...model,
   references: (await readFile(new URL(`data/${model.family}_reference.jsonl`, root), "utf8"))
