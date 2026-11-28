@@ -1,4 +1,27 @@
 import type { EndpointPreset } from "../composables/usePresets";
+import {
+  ANTHROPIC_MAX_OUTPUT_TOKENS,
+  anthropicHeaders,
+  requestBaseUrl,
+} from "./providers";
+
+const KEY_SLOT = "__MODELTRACE_KEY__";
+
+/** Header names/values with the key replaced by a shell variable reference. */
+function authHeaders(
+  preset: Pick<EndpointPreset, "baseUrl" | "apiType">,
+  keyRef: string,
+): string[] {
+  const headers =
+    preset.apiType === "anthropic"
+      ? anthropicHeaders(requestBaseUrl(preset.baseUrl, "anthropic"), KEY_SLOT, {
+          direct: false,
+        })
+      : { Authorization: `Bearer ${KEY_SLOT}` };
+  return Object.entries(headers).map(
+    ([name, value]) => `${name}: ${value.split(KEY_SLOT).join(keyRef)}`,
+  );
+}
 
 export type TerminalShell = "posix" | "powershell";
 export type OutputFormat = "text" | "json";
@@ -13,9 +36,25 @@ export function terminalCommand(
   shell: TerminalShell,
   format: OutputFormat = "text",
 ): string {
-  const endpoint = `${preset.baseUrl.replace(/\/+$/, "")}/${preset.apiType === "responses" ? "responses" : "chat/completions"}`;
-  const body =
+  const anthropic = preset.apiType === "anthropic";
+  const path =
     preset.apiType === "responses"
+      ? "responses"
+      : anthropic
+        ? "messages"
+        : "chat/completions";
+  const endpoint = `${requestBaseUrl(preset.baseUrl, preset.apiType)}/${path}`;
+  const sampling =
+    preset.temperature === null ? {} : { temperature: preset.temperature };
+  const body = anthropic
+    ? {
+        model: preset.model,
+        max_tokens: ANTHROPIC_MAX_OUTPUT_TOKENS,
+        messages: [{ role: "user", content: prompt }],
+        stream: false,
+        ...sampling,
+      }
+    : preset.apiType === "responses"
       ? {
           model: preset.model,
           input: prompt,
@@ -38,7 +77,9 @@ export function terminalCommand(
     const parse =
       format === "json"
         ? "$answer = $raw"
-        : preset.apiType === "responses"
+        : anthropic
+          ? '$j = $raw | ConvertFrom-Json; if ($j.error) { throw $j.error.message }; $answer = (($j.content | Where-Object { $_.type -eq "text" } | ForEach-Object { $_.text }) -join "`n")'
+          : preset.apiType === "responses"
           ? '$j = $raw | ConvertFrom-Json; if ($j.error) { throw $j.error.message }; $answer = (($j.output | Where-Object { $_.type -eq "message" } | ForEach-Object { $_.content } | Where-Object { $_.type -eq "output_text" } | ForEach-Object { $_.text }) -join "`n")'
           : "$j = $raw | ConvertFrom-Json; if ($j.error) { throw $j.error.message }; $answer = $j.choices[0].message.content";
     return [
@@ -47,7 +88,9 @@ export function terminalCommand(
       '$r = Join-Path $env:TEMP ("modeltrace-" + [Guid]::NewGuid().ToString("N") + ".json")',
       "try {",
       `  [IO.File]::WriteAllText($p, ${psQuote(json)}, [Text.UTF8Encoding]::new($false))`,
-      `  curl.exe -sS -X POST ${psQuote(endpoint)} -H "Authorization: Bearer $env:MODELTRACE_API_KEY" -H 'Content-Type: application/json' --data-binary "@$p" -o $r`,
+      `  curl.exe -sS -X POST ${psQuote(endpoint)} ${authHeaders(preset, "$env:MODELTRACE_API_KEY")
+        .map((header) => `-H "${header}"`)
+        .join(" ")} -H 'Content-Type: application/json' --data-binary "@$p" -o $r`,
       '  if ($LASTEXITCODE -ne 0) { throw "curl 请求失败" }',
       "  $raw = [IO.File]::ReadAllText($r, [Text.Encoding]::UTF8)",
       `  ${parse}`,
@@ -56,10 +99,14 @@ export function terminalCommand(
       "} finally { Remove-Item -LiteralPath $p, $r -Force -ErrorAction SilentlyContinue }",
     ].join("\n");
   }
-  const curl = `curl -sS -X POST ${shellQuote(endpoint)} -H "Authorization: Bearer $MODELTRACE_API_KEY" -H 'Content-Type: application/json' --data-binary ${shellQuote(json)}`;
+  const auth = authHeaders(preset, "$MODELTRACE_API_KEY")
+    .map((header) => `-H "${header}"`)
+    .join(" ");
+  const curl = `curl -sS -X POST ${shellQuote(endpoint)} ${auth} -H 'Content-Type: application/json' --data-binary ${shellQuote(json)}`;
   // POSIX command requires Python 3 only for parsed output; JSON option needs nothing beyond curl.
-  const python =
-    preset.apiType === "responses"
+  const python = anthropic
+    ? 'import sys,json; d=json.load(sys.stdin); e=d.get("error"); e and sys.exit(str(e.get("message",e))); t="\\n".join(c.get("text","") for c in d.get("content",[]) if c.get("type")=="text"); t or sys.exit("没有找到模型回答"); print(t)'
+    : preset.apiType === "responses"
       ? 'import sys,json; d=json.load(sys.stdin); e=d.get("error"); e and sys.exit(str(e.get("message",e))); t="\\n".join(c.get("text","") for m in d.get("output",[]) if m.get("type")=="message" for c in m.get("content",[]) if c.get("type")=="output_text"); t or sys.exit("没有找到模型回答"); print(t)'
       : 'import sys,json; d=json.load(sys.stdin); e=d.get("error"); e and sys.exit(str(e.get("message",e))); a=d.get("choices") or []; a or sys.exit("没有找到模型回答"); t=a[0].get("message",{}).get("content",""); t or sys.exit("没有找到模型回答"); print(t)';
   const command = format === "text" ? `${curl} | python3 -c '${python}'` : curl;
@@ -105,6 +152,17 @@ export function extractTerminalAnswer(value: string): string {
       .trim();
     if (text) return text;
   }
+  // Anthropic Messages: top-level content blocks; skip thinking blocks.
+  if (data.type === "message" && Array.isArray(data.content)) {
+    const text = data.content
+      .filter(
+        (item: any) => item?.type === "text" && typeof item.text === "string",
+      )
+      .map((item: any) => item.text)
+      .join("\n")
+      .trim();
+    if (text) return text;
+  }
   if (Array.isArray(data.output)) {
     const text = data.output
       .filter((item: any) => item?.type === "message")
@@ -118,5 +176,7 @@ export function extractTerminalAnswer(value: string): string {
       .trim();
     if (text) return text;
   }
-  throw new Error("未找到 Chat Completions 或 Responses 格式的回答文本");
+  throw new Error(
+    "未找到 Chat Completions、Responses 或 Anthropic Messages 格式的回答文本",
+  );
 }

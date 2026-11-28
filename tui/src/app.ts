@@ -17,6 +17,8 @@ import {
   parseModelIds,
   providerTargets,
   modelRunId,
+  API_TYPES,
+  type ApiType,
   type ProviderPreset,
   type ProviderChannel,
   type ProviderModel,
@@ -67,7 +69,7 @@ const newModel = (
 ): ProviderModel => ({
   id: crypto.randomUUID(),
   model: name,
-  apiType: protocol as "chat" | "responses",
+  apiType: protocol as ApiType,
   temperature,
 });
 const parseTemperature = (text: string) => {
@@ -95,7 +97,7 @@ const modelFields = (model?: ProviderModel): Field[] => [
   {
     label: "协议（←/→/空格切换）",
     value: model?.apiType ?? "chat",
-    options: ["chat", "responses"],
+    options: [...API_TYPES],
   },
   {
     label: "温度（留空使用默认）",

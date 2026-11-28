@@ -1,5 +1,6 @@
 import { reactive, shallowRef, type Ref } from "vue";
 import { TUI_FEATURES, type TuiFeatures } from "./features";
+import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import stripAnsi from "strip-ansi";
 import {
@@ -7,7 +8,10 @@ import {
   type RunnerEnvironment,
 } from "../../web/app/lib/api-runner";
 import {
+  anthropicHeaders,
   invalidatedModelRuns,
+  isApiType,
+  requestBaseUrl,
   normalizeMultiplier,
   providerTargets,
   MAX_CHANNEL_MODELS,
@@ -96,7 +100,7 @@ export function validateProvider(provider: ProviderPreset) {
       )
         throw new Error("模型 ID 不能为空、含分隔符或在渠道内重复");
       if (
-        !["chat", "responses"].includes(model.apiType) ||
+        !isApiType(model.apiType) ||
         (model.temperature !== null && !Number.isFinite(model.temperature))
       )
         throw new Error("模型协议或温度无效");
@@ -182,17 +186,27 @@ export function createService(
     createModel: (target, proxy) => {
       // Defense in depth for callers using the retained engine API directly.
       if (!workerProxyEnabled) proxy = undefined;
+      const baseUrl = requestBaseUrl(target.baseUrl, target.apiType);
+      const routing = proxy
+        ? {
+            "X-ModelTrace-Endpoint": baseUrl,
+            Origin: data.value.proxy.origin,
+          }
+        : undefined;
+      if (target.apiType === "anthropic")
+        return createAnthropic({
+          baseURL: proxy || baseUrl,
+          apiKey: target.apiKey,
+          // Not a browser: the official CORS opt-in header is never needed.
+          headers: {
+            ...anthropicHeaders(baseUrl, target.apiKey, { direct: false }),
+            ...routing,
+          },
+        })(target.model);
       const provider = createOpenAI({
-        baseURL: proxy || target.baseUrl,
+        baseURL: proxy || baseUrl,
         apiKey: target.apiKey,
-        ...(proxy
-          ? {
-              headers: {
-                "X-ModelTrace-Endpoint": target.baseUrl,
-                Origin: data.value.proxy.origin,
-              },
-            }
-          : {}),
+        ...(routing ? { headers: routing } : {}),
       });
       return target.apiType === "responses"
         ? provider.responses(target.model)

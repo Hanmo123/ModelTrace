@@ -1,4 +1,5 @@
 import type { Ref } from "vue";
+import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { generateText } from "ai";
 import { generateChallenges, type Challenge } from "@/lib/challenge";
@@ -8,7 +9,12 @@ import {
   type AnalysisResult,
   type UnifiedBank,
 } from "@/lib/fingerprint";
-import type { EndpointPreset } from "./providers";
+import {
+  ANTHROPIC_MAX_OUTPUT_TOKENS,
+  anthropicHeaders,
+  requestBaseUrl,
+  type EndpointPreset,
+} from "./providers";
 import { createTaskQueue } from "./task-queue";
 import { randomId } from "./id";
 import { classifyRequestError } from "./direct-routing";
@@ -27,6 +33,8 @@ export interface PresetRunState {
   transport: "direct" | "proxy";
   directNetworkFailed: boolean;
   earlyStopped: boolean;
+  /** All challenges were sent at once instead of one after another. */
+  parallel: boolean;
   steps: StepState[];
   challenges: Challenge[];
   outputs: string[];
@@ -57,16 +65,32 @@ const BATCH_CONCURRENCY = 2;
 const queueControllers = new WeakMap<object, Map<string, AbortController>>();
 
 function modelForPreset(preset: EndpointPreset, proxyURL?: string) {
+  const baseUrl = requestBaseUrl(preset.baseUrl, preset.apiType);
+  const routing = proxyURL ? { "X-ModelTrace-Endpoint": baseUrl } : undefined;
+  if (preset.apiType === "anthropic")
+    return createAnthropic({
+      baseURL: proxyURL || baseUrl,
+      apiKey: preset.apiKey,
+      headers: {
+        ...anthropicHeaders(baseUrl, preset.apiKey, { direct: !proxyURL }),
+        ...routing,
+      },
+    })(preset.model);
   const openai = createOpenAI({
     baseURL: proxyURL || preset.baseUrl,
     apiKey: preset.apiKey,
-    ...(proxyURL
-      ? { headers: { "X-ModelTrace-Endpoint": preset.baseUrl } }
-      : {}),
+    ...(routing ? { headers: routing } : {}),
   });
   return preset.apiType === "responses"
     ? openai.responses(preset.model)
     : openai.chat(preset.model);
+}
+
+function outputLimit(preset: EndpointPreset) {
+  // OpenAI-compatible requests keep the upstream default output limit.
+  return preset.apiType === "anthropic"
+    ? { maxOutputTokens: ANTHROPIC_MAX_OUTPUT_TOKENS }
+    : {};
 }
 
 function requestSignal(signal: AbortSignal): AbortSignal {
@@ -99,6 +123,8 @@ export interface RunnerEnvironment {
   queue?: ReturnType<typeof createTaskQueue<ModelRunState>>;
   createModel?: typeof modelForPreset;
   request?: typeof generateText;
+  /** Read when a test is enqueued: send a model's challenges concurrently. */
+  parallelChallenges?: { readonly value: boolean };
 }
 
 /** Shared Web/TUI engine: hosts own state, persistence, consent and presentation. */
@@ -206,8 +232,16 @@ export function createApiRunner(environment: RunnerEnvironment) {
     // Freeze connection, model and bank when enqueued, not when a slot opens.
     const preset = { ...input };
     const currentBank = bank.value;
+    const parallel = environment.parallelChallenges?.value ?? false;
     return schedule(preset.id, "fingerprint", (signal) =>
-      executePreset(preset, proxyBaseURL, currentBank, directFirst, signal),
+      executePreset(
+        preset,
+        proxyBaseURL,
+        currentBank,
+        directFirst,
+        parallel,
+        signal,
+      ),
     );
   }
 
@@ -216,6 +250,7 @@ export function createApiRunner(environment: RunnerEnvironment) {
     proxyBaseURL: string | undefined,
     currentBank: NonNullable<typeof bank.value>,
     directFirst: boolean,
+    parallel: boolean,
     signal: AbortSignal,
   ): Promise<PresetRunState> {
     const challenges = generateChallenges(MAX_ATTEMPTS);
@@ -230,6 +265,7 @@ export function createApiRunner(environment: RunnerEnvironment) {
           : "direct",
       directNetworkFailed: false,
       earlyStopped: false,
+      parallel,
       steps: challenges.map(() => "pending"),
       challenges,
       outputs: challenges.map(() => ""),
@@ -250,103 +286,180 @@ export function createApiRunner(environment: RunnerEnvironment) {
         state.transport === "proxy" ? proxyBaseURL : undefined,
       );
 
-      async function requestChallenge(challenge: Challenge, index: number) {
-        const call = () => {
-          signal.throwIfAborted();
+      let markedDirectFailure = false;
+
+      async function requestChallenge(
+        challenge: Challenge,
+        index: number,
+        abort: AbortSignal,
+      ) {
+        const attempt = (current: typeof model, transport: string) => {
+          abort.throwIfAborted();
           return request({
-            model,
+            model: current,
             prompt: challenge.prompt,
             temperature: preset.temperature ?? undefined,
+            ...outputLimit(preset),
             // Don't retry a failed direct probe before switching routes. The
             // fallback reuses this exact challenge, inside the same queue slot.
-            maxRetries: directFirst && state.transport === "direct" ? 0 : 1,
-            abortSignal: requestSignal(signal),
+            maxRetries: directFirst && transport === "direct" ? 0 : 1,
+            abortSignal: requestSignal(abort),
           });
         };
+        // Capture the route per request: with parallel challenges another
+        // request may switch the shared route while this one is in flight.
+        const usedTransport = state.transport;
         try {
-          const response = await call();
+          const response = await attempt(model, usedTransport);
           if (
             directFirst &&
-            state.transport === "direct" &&
+            usedTransport === "direct" &&
             isDirectBlocked(preset)
           )
             clearDirectFailures([preset.id]);
           return response;
         } catch (error) {
-          if (!directFirst || state.transport !== "direct") throw error;
+          if (!directFirst || usedTransport !== "direct") throw error;
           const { kind } = classifyRequestError(error);
           if (kind === "http" && isDirectBlocked(preset))
             clearDirectFailures([preset.id]);
           if (kind !== "network") throw error;
           state.directNetworkFailed = true;
-          markDirectFailure(preset);
+          if (!markedDirectFailure) {
+            markedDirectFailure = true;
+            markDirectFailure(preset);
+          }
           if (!proxyBaseURL) throw error;
-          state.transport = "proxy";
+          if (state.transport === "direct") {
+            state.transport = "proxy";
+            model = createModel(preset, proxyBaseURL);
+          }
           state.message = `直连网络失败，已记录标记，正在通过已授权的代理重试挑战 ${index + 1}`;
-          model = createModel(preset, proxyBaseURL);
-          return call();
+          return attempt(model, "proxy");
         }
       }
 
-      for (
-        let index = 0;
-        index < challenges.length && state.validCount < TARGET_VALID;
-        index += 1
-      ) {
+      /** Record an answer; returns true once attribution reaches the threshold. */
+      async function accept(index: number, text: string): Promise<boolean> {
         const challenge = challenges[index]!;
-        state.steps[index] = "working";
-        state.message = `正在请求挑战 ${index + 1}，已有 ${state.validCount}/${TARGET_VALID} 份有效回答`;
-        try {
-          const { text } = await requestChallenge(challenge, index);
-          state.outputs[index] = text;
-          state.parsedCounts[index] = parseNumbers(text).length;
-          const minimum = Math.max(
-            80,
-            Math.ceil(challenge.expected_count * 0.55),
+        state.outputs[index] = text;
+        state.parsedCounts[index] = parseNumbers(text).length;
+        const minimum = Math.max(80, Math.ceil(challenge.expected_count * 0.55));
+        if (state.parsedCounts[index]! < minimum) {
+          state.steps[index] = "invalid";
+          state.stepErrors[index] =
+            `有效数字 ${state.parsedCounts[index]}/${minimum}，未达到分析长度`;
+          state.errors.push(`挑战 ${index + 1}：${state.stepErrors[index]}`);
+          return false;
+        }
+        state.steps[index] = "done";
+        state.validCount += 1;
+        // 一份有效回答即可先出结果；保留尝试序号以对应诊断。
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        // Every finished challenge in challenge order (sequentially this is
+        // exactly the challenges up to the current one).
+        const finished = challenges
+          .map((item, step) => ({ item, step }))
+          .filter(({ step }) =>
+            ["done", "invalid", "error"].includes(state.steps[step]!),
           );
-          if (state.parsedCounts[index]! >= minimum) {
-            state.steps[index] = "done";
-            state.validCount += 1;
-            // 一份有效回答即可先出结果；保留尝试序号以对应诊断。
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
-            state.result = analyzeGlobalOutputs(
-              challenges.slice(0, index + 1).map((item, step) => ({
-                text: state.outputs[step]!,
-                expected_count: item.expected_count,
-              })),
-              currentBank,
-            );
-            // 使用未四舍五入的模型概率，而不是展示值或家族概率。
-            if (state.result.probability >= SUCCESS_PROBABILITY) {
+        state.result = analyzeGlobalOutputs(
+          finished.map(({ item, step }) => ({
+            text: state.outputs[step]!,
+            expected_count: item.expected_count,
+          })),
+          currentBank,
+        );
+        // 使用未四舍五入的模型概率，而不是展示值或家族概率。
+        return state.result.probability >= SUCCESS_PROBABILITY;
+      }
+
+      /** Record a failure; returns true when later challenges cannot help. */
+      function fail(index: number, error: unknown): boolean {
+        state.steps[index] = "error";
+        state.stepErrors[index] = describeError(error, preset.apiKey);
+        state.errors.push(`挑战 ${index + 1}：${state.stepErrors[index]}`);
+        const { kind, statusCode } = classifyRequestError(error);
+        if (kind === "network" && state.transport === "direct")
+          state.directNetworkFailed = true;
+        return (
+          statusCode === 401 ||
+          statusCode === 403 ||
+          kind === "network" ||
+          kind === "aborted"
+        );
+      }
+
+      if (parallel) {
+        // All challenges at once: faster, but early stopping can only cancel
+        // requests still in flight; upstream may bill those already sent.
+        const local = new AbortController();
+        const forward = () => local.abort(signal.reason);
+        if (signal.aborted) forward();
+        else signal.addEventListener("abort", forward, { once: true });
+        let stopped = false;
+        const stop = () => {
+          stopped = true;
+          local.abort();
+        };
+        state.message = `正在同时请求 ${challenges.length} 道挑战`;
+        try {
+          await Promise.all(
+            challenges.map(async (challenge, index) => {
+              state.steps[index] = "working";
+              try {
+                const { text } = await requestChallenge(
+                  challenge,
+                  index,
+                  local.signal,
+                );
+                if (stopped) {
+                  state.steps[index] = "skipped";
+                  return;
+                }
+                if (await accept(index, text)) {
+                  state.earlyStopped = state.steps.some(
+                    (step) => step === "working",
+                  );
+                  stop();
+                } else if (!stopped)
+                  state.message = `已收到 ${state.steps.filter((step) => step !== "working").length}/${challenges.length} 道挑战，已有 ${state.validCount}/${TARGET_VALID} 份有效回答`;
+              } catch (error) {
+                if (stopped && !signal.aborted) {
+                  state.steps[index] = "skipped";
+                  return;
+                }
+                if (fail(index, error)) stop();
+              }
+            }),
+          );
+        } finally {
+          signal.removeEventListener("abort", forward);
+        }
+      } else {
+        for (
+          let index = 0;
+          index < challenges.length && state.validCount < TARGET_VALID;
+          index += 1
+        ) {
+          const challenge = challenges[index]!;
+          state.steps[index] = "working";
+          state.message = `正在请求挑战 ${index + 1}，已有 ${state.validCount}/${TARGET_VALID} 份有效回答`;
+          try {
+            const { text } = await requestChallenge(challenge, index, signal);
+            if (await accept(index, text)) {
               state.earlyStopped = index < challenges.length - 1;
               break;
             }
-          } else {
-            state.steps[index] = "invalid";
-            state.stepErrors[index] =
-              `有效数字 ${state.parsedCounts[index]}/${minimum}，未达到分析长度`;
-            state.errors.push(`挑战 ${index + 1}：${state.stepErrors[index]}`);
+          } catch (error) {
+            if (fail(index, error)) break;
           }
-        } catch (error) {
-          state.steps[index] = "error";
-          state.stepErrors[index] = describeError(error, preset.apiKey);
-          state.errors.push(`挑战 ${index + 1}：${state.stepErrors[index]}`);
-          const { kind, statusCode } = classifyRequestError(error);
-          if (kind === "network" && state.transport === "direct")
-            state.directNetworkFailed = true;
-          if (
-            statusCode === 401 ||
-            statusCode === 403 ||
-            kind === "network" ||
-            kind === "aborted"
-          )
-            break;
         }
       }
       state.status = state.result ? "success" : "failed";
       state.message = state.result
         ? state.result.probability >= SUCCESS_PROBABILITY
-          ? `测试完成：成功检验，归因概率 ≥99%。${state.earlyStopped ? "已停止后续挑战；" : ""}${state.validCount}/${TARGET_VALID} 份有效回答进入归因`
+          ? `测试完成：成功检验，归因概率 ≥99%。${state.earlyStopped ? (state.parallel ? "已取消仍在进行的挑战；" : "已停止后续挑战；") : ""}${state.validCount}/${TARGET_VALID} 份有效回答进入归因`
           : `测试完成：${state.validCount}/${TARGET_VALID} 份有效回答进入归因`
         : `没有获得可分析输出。${state.errors[0] || ""}`;
     } catch (error) {
@@ -382,6 +495,7 @@ export function createApiRunner(environment: RunnerEnvironment) {
           model: createModel(preset, proxyBaseURL),
           prompt: DEGRADATION_PROMPT,
           temperature: preset.temperature ?? undefined,
+          ...outputLimit(preset),
           maxRetries: 0,
           abortSignal: requestSignal(signal),
         });

@@ -1,4 +1,73 @@
-export type ApiType = "chat" | "responses";
+export type ApiType = "chat" | "responses" | "anthropic";
+export const API_TYPES: readonly ApiType[] = ["chat", "responses", "anthropic"];
+export const API_TYPE_LABELS: Record<ApiType, string> = {
+  chat: "Chat Completions",
+  responses: "Responses API",
+  anthropic: "Anthropic Messages",
+};
+export const API_TYPE_SHORT_LABELS: Record<ApiType, string> = {
+  chat: "Chat",
+  responses: "Responses",
+  anthropic: "Anthropic",
+};
+/** Anthropic requires max_tokens; keep it equal to the Worker's fixed cap. */
+export const ANTHROPIC_MAX_OUTPUT_TOKENS = 4096;
+export const ANTHROPIC_VERSION = "2023-06-01";
+const ANTHROPIC_OFFICIAL_HOST = "api.anthropic.com";
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Anthropic-compatible providers document their base URL with or without the
+ * version segment (e.g. `https://api.deepseek.com/anthropic`, Claude Code's
+ * ANTHROPIC_BASE_URL). Messages always live at `<root>/v1/messages`, so a root
+ * that does not end in `/v1` gets it appended. OpenAI-style roots are unchanged.
+ */
+export function anthropicBaseUrl(baseUrl: string): string {
+  const root = baseUrl.trim().replace(/\/+$/, "");
+  return /\/v1$/i.test(root) ? root : `${root}/v1`;
+}
+
+/** The base URL a request for this protocol is actually sent to. */
+export function requestBaseUrl(baseUrl: string, apiType: ApiType): string {
+  return apiType === "anthropic"
+    ? anthropicBaseUrl(baseUrl)
+    : baseUrl.trim().replace(/\/+$/, "");
+}
+
+/**
+ * Anthropic request headers. The official API authenticates with `x-api-key`
+ * and needs an explicit opt-in header for browser CORS. Third-party providers
+ * and relays vary: many only accept `Authorization: Bearer` (Claude Code's
+ * ANTHROPIC_AUTH_TOKEN), so both carry the same key. The official-only browser
+ * header is never sent to them, since their CORS rules may not allow it.
+ */
+export function anthropicHeaders(
+  baseUrl: string,
+  apiKey: string,
+  options: { direct: boolean },
+): Record<string, string> {
+  const official = hostOf(baseUrl) === ANTHROPIC_OFFICIAL_HOST;
+  return {
+    "x-api-key": apiKey,
+    "anthropic-version": ANTHROPIC_VERSION,
+    ...(official
+      ? options.direct
+        ? { "anthropic-dangerous-direct-browser-access": "true" }
+        : {}
+      : { Authorization: `Bearer ${apiKey}` }),
+  };
+}
+
+export function isApiType(value: unknown): value is ApiType {
+  return API_TYPES.includes(value as ApiType);
+}
 
 export interface ProviderModel {
   id: string;
@@ -149,7 +218,7 @@ function decodeModels(source: unknown): ProviderModel[] {
       !nonempty(entry.model) ||
       ids.has(entry.id) ||
       names.has(entry.model.trim()) ||
-      (entry.apiType !== "chat" && entry.apiType !== "responses")
+      !isApiType(entry.apiType)
     )
       continue;
     models.push({

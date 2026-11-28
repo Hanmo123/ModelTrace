@@ -318,7 +318,7 @@ def main() -> None:
     if args.output.exists():
         fallback = json.loads(args.output.read_text(encoding="utf-8"))["calibration"]
     bank = build_bank(read_rows(args.responses), fallback)
-    args.output.write_text(json.dumps(bank, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    args.output.write_text(json.dumps(bank, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     summary = {
         "output": str(args.output),
         "method": bank["method"]["name"],

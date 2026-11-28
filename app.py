@@ -75,7 +75,7 @@ def save_custom_configs() -> None:
         for bank_id, config in BANK_CONFIGS.items()
         if config.get("custom")
     ]
-    CUSTOM_BANKS_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    CUSTOM_BANKS_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def load_configured_bank(bank_id: str) -> dict | None:
@@ -120,6 +120,7 @@ def rebuild_global_bank() -> dict:
     UNIFIED_BANK_FILE.write_text(
         json.dumps(unified_bank, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     return unified_bank
 

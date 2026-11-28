@@ -3,3 +3,11 @@
 
 # Keep the portable plugin's asset checksums reproducible on Windows and Linux.
 codex-plugin/** text eol=lf
+
+# Fingerprint data and the files hashed into plugin provenance must be LF in
+# every checkout, so rebuilding on Windows produces the committed bytes.
+data/** text eol=lf
+static/data/** text eol=lf
+static/fingerprint-core.js text eol=lf
+static/styles.css text eol=lf
+LICENSE text eol=lf

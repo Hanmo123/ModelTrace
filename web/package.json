@@ -13,9 +13,10 @@
     "typecheck": "nuxt prepare && vue-tsc -b --noEmit",
     "package:static": "node scripts/package-static.mjs",
     "preview": "nuxt preview --port 4200",
-    "test:auto": "npm run test:providers && node tests/api-runner-test.mjs && node tests/auto-test.mjs && node tests/multi-model-test.mjs",
+    "test:auto": "npm run test:providers && node tests/api-runner-test.mjs && node tests/auto-test.mjs && node tests/multi-model-test.mjs && node tests/upstream-picker-browser-test.mjs",
+    "test:upstream": "node tests/upstream-picker-browser-test.mjs",
     "test:providers": "node --test tests/providers-test.mjs",
-    "test:core": "node --test tests/bank-test.mjs tests/core-test.mjs tests/degradation-test.mjs",
+    "test:core": "node --test tests/bank-test.mjs tests/core-test.mjs tests/degradation-test.mjs tests/anthropic-upstream-test.mjs",
     "test:degradation": "node tests/degradation-browser-test.mjs",
     "test:multi": "node tests/multi-model-test.mjs",
     "test:theme": "node tests/theme-browser-test.mjs",
@@ -25,6 +26,7 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^2.0.106",
     "@ai-sdk/openai": "^2.0.0",
     "@fontsource-variable/google-sans": "^5.3.2",
     "@fontsource-variable/noto-sans-sc": "^5.3.1",

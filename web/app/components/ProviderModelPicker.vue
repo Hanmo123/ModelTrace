@@ -8,6 +8,7 @@ import type {
   DegradationRunState,
 } from "@/composables/useApiTest";
 import {
+  API_TYPE_LABELS,
   presetLabel,
   providerTargets,
   targetLabel,
@@ -174,7 +175,7 @@ function dotClass(row: (typeof rows.value)[number]) {
           @click="emit('select', row.target)"
         >
           <ActionTooltip
-            :text="`${row.target.model} · ${row.status} · ${row.target.apiType === 'responses' ? 'Responses API' : 'Chat Completions'}，点击查看详情`"
+            :text="`${row.target.model} · ${row.status} · ${API_TYPE_LABELS[row.target.apiType]}，点击查看详情`"
           >
             <button
               type="button"

@@ -108,7 +108,7 @@ def make_row(
 
 
 def append_rows(rows: list[dict], data_file: Path = DATA_FILE) -> None:
-    with data_file.open("a", encoding="utf-8") as handle:
+    with data_file.open("a", encoding="utf-8", newline="\n") as handle:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
@@ -116,7 +116,7 @@ def append_rows(rows: list[dict], data_file: Path = DATA_FILE) -> None:
 def rebuild_bank(data_file: Path = DATA_FILE, bank_file: Path = BANK_FILE) -> dict:
     previous = json.loads(bank_file.read_text(encoding="utf-8")) if bank_file.exists() else None
     bank = build_bank(read_rows(data_file), previous["calibration"] if previous else None)
-    bank_file.write_text(json.dumps(bank, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    bank_file.write_text(json.dumps(bank, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return bank
 
 

@@ -18,12 +18,16 @@ from urllib.parse import urlsplit
 
 REPOSITORY = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPOSITORY))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from challenge_suite import fingerprint_suite
 from enrollment import append_rows, completion_url, make_row, upstream_user_agent
 from fingerprint import parse_numbers
+from protocols import ANTHROPIC_MAX_TOKENS, anthropic_base_url, anthropic_headers
 
 RETRYABLE = {408, 429, 500, 502, 503, 504}
+MAX_CONCURRENCY = 16
+MAX_RETRY_WAIT = 60
 
 
 class CollectionError(Exception):
@@ -90,6 +94,7 @@ def validate_saved(row: dict, task: dict, args: argparse.Namespace) -> None:
         "system_prompt": task["system"],
         "user_prefix": task["user_prefix"],
         "temperature": args.temperature if args.temperature is not None else "provider_default",
+        "api_protocol": getattr(args, "api", "chat"),
         "strict_valid": True,
         "pattern_valid": True,
     }
@@ -144,11 +149,48 @@ def responses_text(payload: dict) -> tuple[str | None, str | None]:
     return text, finish
 
 
+def anthropic_text(payload: dict) -> tuple[str | None, str | None]:
+    # Only final text blocks; thinking/tool blocks are never part of the answer.
+    blocks = [
+        block.get("text", "")
+        for block in payload.get("content") or []
+        if isinstance(block, dict) and block.get("type") == "text"
+    ]
+    text = "".join(blocks) if blocks else None
+    reason = payload.get("stop_reason")
+    finish = {"max_tokens": "length", "refusal": "content_filter"}.get(reason, reason)
+    return text, finish
+
+
+def retry_delay(attempt: int, retry_after: str | None) -> float:
+    """Honor a numeric Retry-After (capped); otherwise back off exponentially."""
+    try:
+        if retry_after is not None:
+            return min(max(float(retry_after), 0.0), MAX_RETRY_WAIT)
+    except ValueError:
+        pass
+    return float(min(2 ** attempt, MAX_RETRY_WAIT))
+
+
 def collect_task(task: dict, args: argparse.Namespace, api_key: str, stopped: threading.Event) -> dict:
     messages = ([{"role": "system", "content": task["system"]}] if task["system"] else [])
     messages.append({"role": "user", "content": compose_prompt(task)})
     api = getattr(args, "api", "chat")
-    if api == "responses":
+    auth = {"Authorization": "Bearer " + api_key}
+    if api == "anthropic":
+        root = anthropic_base_url(args.base_url)
+        url = root + "/messages"
+        # Anthropic carries the system prefix as a top-level field.
+        body = {
+            "model": args.api_model,
+            "max_tokens": ANTHROPIC_MAX_TOKENS,
+            "messages": [{"role": "user", "content": compose_prompt(task)}],
+            "stream": False,
+        }
+        if task["system"]:
+            body["system"] = task["system"]
+        auth = anthropic_headers(root, api_key)
+    elif api == "responses":
         url = args.base_url + "/responses"
         body = {"model": args.api_model, "input": messages, "stream": False, "store": False}
     else:
@@ -157,12 +199,13 @@ def collect_task(task: dict, args: argparse.Namespace, api_key: str, stopped: th
     if args.temperature is not None:
         body["temperature"] = args.temperature
     headers = {
-        "Authorization": "Bearer " + api_key,
+        **auth,
         "Content-Type": "application/json",
         "Accept": "application/json",
         "User-Agent": upstream_user_agent(),
     }
     for attempt in range(1, 4):
+        retry_after = None
         if stopped.is_set():
             raise CollectionError("cancelled after a fatal API error")
         started = time.monotonic()
@@ -174,6 +217,8 @@ def collect_task(task: dict, args: argparse.Namespace, api_key: str, stopped: th
                 payload = json.load(response)
             if api == "responses":
                 text, finish_reason = responses_text(payload)
+            elif api == "anthropic":
+                text, finish_reason = anthropic_text(payload)
             else:
                 choice = payload["choices"][0]
                 text = choice["message"].get("content")
@@ -204,6 +249,7 @@ def collect_task(task: dict, args: argparse.Namespace, api_key: str, stopped: th
         except urllib.error.HTTPError as error:
             # Never print headers or the provider's error body; either can contain credentials.
             reason = f"HTTP {error.code}"
+            retry_after = error.headers.get("Retry-After") if error.headers else None
             error.close()
             if error.code not in RETRYABLE:
                 stopped.set()
@@ -214,7 +260,7 @@ def collect_task(task: dict, args: argparse.Namespace, api_key: str, stopped: th
             reason = str(error) if isinstance(error, CollectionError) else "invalid completion payload"
         print(f"{task['challenge_id']} attempt {attempt}/3: {reason}", flush=True)
         if attempt < 3:
-            stopped.wait(attempt)
+            stopped.wait(retry_delay(attempt, retry_after))
     raise CollectionError(f"{task['challenge_id']}: failed after 3 attempts")
 
 
@@ -228,13 +274,22 @@ def main() -> int:
     parser.add_argument("--provider", required=True)
     parser.add_argument("--output", required=True, type=Path, help="Staging JSONL, not a canonical family reference")
     parser.add_argument("--temperature", type=float)
-    parser.add_argument("--api", choices=("chat", "responses"), default="chat", help="OpenAI Chat Completions or Responses API")
+    parser.add_argument(
+        "--api", choices=("chat", "responses", "anthropic"), default="chat",
+        help="OpenAI Chat Completions, Responses API, or Anthropic Messages (root without /v1 gets it appended)",
+    )
+    parser.add_argument(
+        "--concurrency", type=int, default=2,
+        help=f"Parallel requests after the connectivity check (1-{MAX_CONCURRENCY}, default 2)",
+    )
     parser.add_argument("--api-key-env", default="MODELTRACE_API_KEY")
     parser.add_argument("--api-key-stdin", action="store_true")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--verify-only", action="store_true", help="Validate all 36 saved rows without API calls")
     args = parser.parse_args()
     args.base_url = args.base_url.rstrip("/")
+    if not 1 <= args.concurrency <= MAX_CONCURRENCY:
+        parser.error(f"--concurrency must be between 1 and {MAX_CONCURRENCY}")
     url = urlsplit(args.base_url)
     if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password or url.query or url.fragment:
         parser.error("base URL must be an API root without credentials, query or fragment")
@@ -266,7 +321,7 @@ def main() -> int:
         # The first real challenge is the connectivity check and is retained as training data.
         save(collect_task(pending[0], args, api_key, stopped))
         errors = []
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
             futures = [pool.submit(collect_task, task, args, api_key, stopped) for task in pending[1:]]
             try:
                 for future in as_completed(futures):
